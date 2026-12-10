@@ -1,12 +1,11 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import { Plus_Jakarta_Sans } from "next/font/google";
-import { Loader2, CheckCircle2, AlertCircle, Wifi, MapPin, Check, Plus, ArrowDown, ArrowUp, ArrowLeft, FileText, X, Tv, Tag, ChevronRight, Film, Box, Monitor } from "lucide-react";
-import BurbujasDecorativas from "./BurbujasDecorativas";
+import { Loader2, ArrowLeft } from "lucide-react";
 
-// Misma tipografía y paleta que el sitio institucional nuevo (repo ultranet-web, a cargo del
-// diseñador) — ver app/enlaces/page.tsx, portado desde ahí con el mismo criterio.
+// Diseño de Igna (repo ultranet-web, solicitud.html), portado tal cual: mismas clases con el
+// prefijo so- (como el- en app/enlaces/page.tsx) para no chocar con los estilos del panel.
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], display: "swap" });
 
 const UbicacionMapPicker = dynamic(() => import("./UbicacionMapPicker"), { ssr: false });
@@ -15,7 +14,7 @@ const SUCURSALES: Record<number, string> = {
   1: "Chumbicha",
   4: "Valle Viejo",
   5: "Tinogasta",
-  6: "Rodeo",
+  6: "El Rodeo",
   7: "La Puerta",
   8: "Fiambalá",
 };
@@ -75,10 +74,6 @@ interface PlanItem {
   texto: string;
 }
 
-const ICONO_COMPONENTE: Record<IconoItem, React.ComponentType<{ size?: number; style?: React.CSSProperties }>> = {
-  film: Film, box: Box, monitor: Monitor, instalacion: Box,
-};
-
 interface PlanConexion {
   id: number;
   nombre: string;
@@ -99,17 +94,24 @@ function parsePlanWeb(codigo: string | null): { tipo: "internet" | "doble_play";
 }
 
 function pesos(n: number): string {
-  return n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
+  return "$ " + Math.round(n).toLocaleString("es-AR");
 }
 
-// Misma paleta que app/enlaces/page.tsx, tomada del repo real ultranet-web (variables :root de
-// su CSS) — ya no la paleta del mockup suelto que se usó antes de tener el repo del diseñador.
-const PURPLE_DARK = "#2E1252";
-const PURPLE = "#6B3FA0";
-const ACCENT = "#3FE0F5";
-const TEAL_SOFT = "#D3F4FA";
-const TEAL_DARK = "#008AAA";
-const LILAC_SOFT = "#EBE1F7";
+// Rótulos de la cabecera de cada tarjeta, como en el diseño
+function etiquetaPlan(plan: PlanConexion): string {
+  return plan.tipo === "internet" ? "SÓLO INTERNET" : "DOBLE PLAY";
+}
+
+function subtituloPlan(plan: PlanConexion): string {
+  if (plan.tipo === "doble_play") return "Fibra + TV";
+  if (plan.tipo === "tv") return "para clientes de ULTRANET";
+  return plan.incluye.some((it) => /gotv/i.test(it.titulo)) ? "Fibra óptica + GOtv" : "Fibra óptica";
+}
+
+function nombrePlan(plan: PlanConexion): string {
+  const mb = parseInt(plan.nombre, 10);
+  return plan.tipo === "tv" || isNaN(mb) ? plan.nombre : `${mb} Mb · ${subtituloPlan(plan)}`;
+}
 
 interface FormState {
   cod_sucursal: number | null;
@@ -145,15 +147,58 @@ const initialState: FormState = {
   titular_email: "",
 };
 
-const inputClass = "w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-shadow";
-const inputStyle = { "--tw-ring-color": ACCENT } as React.CSSProperties;
-const labelClass = "block text-xs font-medium text-slate-500 mb-1.5";
+// Estado inicial con la localidad ya cargada en el domicilio (como en el diseño)
+function estadoInicial(cod: number | null): FormState {
+  return { ...initialState, cod_sucursal: cod, titular_localidad: cod ? SUCURSALES[cod] ?? "" : "" };
+}
 
-function Field({ label, children, required }: { label: string; children: React.ReactNode; required?: boolean }) {
+type CampoError = "plan" | "nombre" | "documento" | "telefono" | "email" | "mapa";
+// Orden en pantalla, para llevar el scroll al primer error
+const ORDEN_ERRORES: CampoError[] = ["plan", "nombre", "documento", "telefono", "email", "mapa"];
+
+const PIN = (
+  <svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></svg>
+);
+
+// Campo con la etiqueta que sube al escribir (input + label + mensaje de error)
+function Campo({ id, label, value, onChange, error, placeholder = " ", ...resto }: {
+  id: string; label: string; value: string; onChange: (v: string) => void; error?: string; placeholder?: string;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "id" | "value" | "onChange" | "placeholder">) {
   return (
-    <div>
-      <label className={labelClass}>{label}{required && <span className="text-rose-500 ml-0.5">*</span>}</label>
-      {children}
+    <div className={`so-field${error ? " err" : ""}`}>
+      <input id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} {...resto} />
+      <label htmlFor={id}>{label}</label>
+      {error && <span className="so-msg">{error}</span>}
+    </div>
+  );
+}
+
+// Pestañas con la píldora que se desliza hasta la opción elegida
+function Pestanas<T extends string>({ opciones, valor, onCambio, chica }: {
+  opciones: { valor: T; texto: string }[]; valor: T; onCambio: (v: T) => void; chica?: boolean;
+}) {
+  const caja = useRef<HTMLDivElement>(null);
+  // Hasta medir la opción elegida, la píldora no se ve y esa opción lleva su propio fondo
+  const [pill, setPill] = useState<React.CSSProperties | null>(null);
+
+  useEffect(() => {
+    const ubicar = () => {
+      const b = caja.current?.querySelector<HTMLButtonElement>("button.on");
+      if (!b || !b.offsetWidth) return;
+      setPill({ width: b.offsetWidth, height: b.offsetHeight, transform: `translate(${b.offsetLeft}px, ${b.offsetTop}px)` });
+    };
+    ubicar();
+    document.fonts?.ready.then(ubicar);
+    addEventListener("resize", ubicar);
+    return () => removeEventListener("resize", ubicar);
+  }, [valor]);
+
+  return (
+    <div ref={caja} className={`so-tabs${chica ? " small" : ""}${pill ? " listo" : ""}`}>
+      {pill && <span className="so-pill" style={pill} />}
+      {opciones.map((o) => (
+        <button key={o.valor} type="button" className={o.valor === valor ? "on" : ""} onClick={() => onCambio(o.valor)}>{o.texto}</button>
+      ))}
     </div>
   );
 }
@@ -173,18 +218,20 @@ export default function SolicitudPublicaForm({
 }) {
   const planWebInicial = parsePlanWeb(planInicial);
   const [form, setForm] = useState<FormState>({
-    ...initialState,
-    cod_sucursal: sucursalInicial,
+    ...estadoInicial(sucursalInicial),
     go_tv: planWebInicial ? planWebInicial.tipo === "doble_play" : initialState.go_tv,
   });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errores, setErrores] = useState<Partial<Record<CampoError, string>>>({});
   const [enviado, setEnviado] = useState(false);
 
   const [planes, setPlanes] = useState<PlanConexion[]>([]);
   const [planesLoading, setPlanesLoading] = useState(true);
-  const [condicionesPlan, setCondicionesPlan] = useState<PlanConexion | null>(null);
+  const [condicionesAbiertas, setCondicionesAbiertas] = useState<number[]>([]);
   const [soloTv, setSoloTv] = useState(false);
+  // Localidad recién tocada: se marca un instante antes de pasar al formulario
+  const [sucursalTocada, setSucursalTocada] = useState<number | null>(null);
   // null = no vino desde el sitio web (por ejemplo, desde el QR o desde /enlaces)
   const [sitioPrevio, setSitioPrevio] = useState<string | null>(null);
   const sitioWeb = sitioPrevio ?? SITIO_ULTRANET;
@@ -210,23 +257,65 @@ export default function SolicitudPublicaForm({
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
 
+  // Al escribir en un campo con error, el error se va
+  const setCampo = <K extends keyof FormState>(key: K, value: FormState[K], campoError?: CampoError) => {
+    set(key, value);
+    if (campoError && errores[campoError]) setErrores((e) => ({ ...e, [campoError]: undefined }));
+  };
+
+  const elegirSucursal = (cod: number | null) => {
+    setForm((f) => ({
+      ...f,
+      cod_sucursal: cod,
+      // La localidad del domicilio sigue a la sucursal mientras no la hayan escrito a mano
+      titular_localidad: !f.titular_localidad || f.titular_localidad === SUCURSALES[f.cod_sucursal ?? 0]
+        ? (cod ? SUCURSALES[cod] ?? "" : "") : f.titular_localidad,
+    }));
+    scrollTo(0, 0);
+  };
+
+  const tocarSucursal = (cod: number) => {
+    setSucursalTocada(cod);
+    setTimeout(() => { setSucursalTocada(null); elegirSucursal(cod); }, 320);
+  };
+
   // El toggle Internet+TV / Sólo Internet no es solo un rótulo: son dos catálogos de planes
   // con precios distintos (Doble Play suele costar más que el mismo ancho de banda sin TV).
   const planesFiltrados = planes.filter((p) => p.tipo === (soloTv ? "tv" : form.go_tv ? "doble_play" : "internet"));
+  const planSeleccionado = planesFiltrados.find((p) => p.nombre === form.velocidad);
+  const tipoActual = soloTv ? "cli" : form.go_tv ? "tv" : "net";
+
+  const cambiarTipo = (t: "tv" | "net" | "cli") => {
+    setSoloTv(t === "cli");
+    setForm((f) => ({ ...f, go_tv: t !== "net", velocidad: "" }));
+    setErrores((e) => ({ ...e, plan: undefined, mapa: undefined, email: undefined }));
+  };
+
+  const elegirPlan = (plan: PlanConexion) => {
+    set("velocidad", form.velocidad === plan.nombre ? "" : plan.nombre);
+    if (errores.plan) setErrores((e) => ({ ...e, plan: undefined }));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
     if (!form.cod_sucursal) return setError("Elegí tu sucursal más cercana.");
-    if (!form.titular_apellido_nombre.trim()) return setError("Falta tu nombre completo.");
-    if (!form.titular_numero_documento.trim()) return setError("Falta tu número de documento.");
-    if (!form.titular_telefono.trim()) return setError("Falta un teléfono para contactarte.");
-    if (!soloTv && (form.inm_lat === null || form.inm_lng === null)) return setError("Marcá la ubicación de instalación en el mapa.");
-    const planSeleccionado = planesFiltrados.find((p) => p.nombre === form.velocidad);
-    if (soloTv && !planSeleccionado) return setError("Elegí el plan de TV.");
     const velocidadFinal = form.velocidad === "Otra" ? form.velocidadOtra.trim() : form.velocidad;
-    if (!velocidadFinal && !form.go_tv) return setError("Elegí al menos un servicio: internet o GO TV.");
+    const nuevos: Partial<Record<CampoError, string>> = {};
+    if (soloTv && !planSeleccionado) nuevos.plan = "Elegí el plan de TV.";
+    else if (!velocidadFinal && !form.go_tv) nuevos.plan = "Elegí al menos un servicio: internet o GO TV.";
+    if (!form.titular_apellido_nombre.trim()) nuevos.nombre = "Falta tu nombre completo.";
+    if (!form.titular_numero_documento.trim()) nuevos.documento = "Falta tu número de documento.";
+    if (!form.titular_telefono.trim()) nuevos.telefono = "Falta un teléfono para contactarte.";
+    if (!soloTv && form.titular_email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.titular_email.trim())) nuevos.email = "Revisá el correo.";
+    if (!soloTv && (form.inm_lat === null || form.inm_lng === null)) nuevos.mapa = "Marcá la ubicación de instalación en el mapa.";
+    setErrores(nuevos);
+    const primero = ORDEN_ERRORES.find((c) => nuevos[c]);
+    if (primero) {
+      document.getElementById(`so-${primero}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
 
     setSending(true);
     try {
@@ -260,6 +349,7 @@ export default function SolicitudPublicaForm({
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "No se pudo enviar la solicitud");
       setEnviado(true);
+      scrollTo(0, 0);
       onSubmitted?.();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -268,419 +358,496 @@ export default function SolicitudPublicaForm({
     }
   };
 
+  const logo = (ancho: number) => (
+    <a href={sitioWeb} className="block w-fit mx-auto">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/ultranet-logo-blanco.svg" alt="Ultranet — Internet a Ultra Velocidad" className="mx-auto" style={{ width: ancho }} />
+    </a>
+  );
+
+  let contenido: React.ReactNode;
+
   if (enviado) {
-    return (
-      <div className={`${jakarta.className} min-h-screen flex items-center justify-center px-6`} style={{ background: PURPLE_DARK }}>
-        <div className="max-w-md text-center">
-          <div className="w-16 h-16 rounded-full bg-white/15 flex items-center justify-center mx-auto mb-5">
-            <CheckCircle2 size={34} className="text-white" />
+    contenido = (
+      <section className="so-done so-flow">
+        <div className="so-box">
+          <div className="so-ok">!</div>
+          <h2>¡Recibimos tu <strong>solicitud</strong>!</h2>
+          <p>En breve un asesor de <strong>ULTRANET</strong> se va a comunicar con vos para coordinar la instalación.</p>
+          <div className="so-sum">
+            {planSeleccionado && <div><b>Plan:</b> {nombrePlan(planSeleccionado)} · {pesos(planSeleccionado.precio)}/mes</div>}
+            {form.velocidad === "Otra" && form.velocidadOtra.trim() && <div><b>Velocidad:</b> {form.velocidadOtra.trim()}</div>}
+            <div><b>Titular:</b> {form.titular_apellido_nombre} · {form.titular_tipo_documento} {form.titular_numero_documento}</div>
+            <div><b>Teléfono:</b> {form.titular_telefono}</div>
+            <div><b>Localidad:</b> {SUCURSALES[form.cod_sucursal as number]}, Catamarca</div>
           </div>
-          <h1 className="text-2xl font-extrabold text-white mb-2">¡Ya casi sos parte de Ultranet!</h1>
-          <p className="text-white/70 text-sm leading-relaxed">
-            Recibimos tu solicitud. Un asesor te va a contactar a la brevedad para coordinar la instalación.
-          </p>
-          <button
-            onClick={() => { setForm({ ...initialState, cod_sucursal: sucursalInicial }); setEnviado(false); }}
-            className="mt-8 text-sm text-white underline underline-offset-4 hover:opacity-80 transition-opacity"
+          <a href={sitioWeb} className="so-btn so-btn-line">Volver al sitio</a>
+          <button type="button" className="so-otra-sol"
+            onClick={() => { setForm(estadoInicial(sucursalInicial)); setSoloTv(false); setEnviado(false); }}
           >
             Cargar otra solicitud
           </button>
-          <a href={sitioWeb}
-            className="mt-6 flex w-fit mx-auto items-center gap-1.5 rounded-full px-5 py-2.5 text-sm font-bold transition-opacity hover:opacity-90"
-            style={{ backgroundColor: ACCENT, color: PURPLE_DARK }}
-          >
-            <ArrowLeft size={16} /> Volver al sitio
-          </a>
         </div>
-      </div>
+      </section>
     );
-  }
-
-  // QR universal (sin ?sucursal=): hasta que no elija localidad no se muestra el resto del
-  // formulario — pensado para un QR expuesto en un evento con gente de distintas localidades.
-  if (sucursalInicial === null && !form.cod_sucursal) {
-    return (
-      <div className={`${jakarta.className} relative overflow-hidden min-h-screen flex items-center`} style={{ background: PURPLE_DARK }}>
-        <BurbujasDecorativas />
+  } else if (sucursalInicial === null && !form.cod_sucursal) {
+    // QR universal (sin ?sucursal=): hasta que no elija localidad no se muestra el resto del
+    // formulario — pensado para un QR expuesto en un evento con gente de distintas localidades.
+    contenido = (
+      <section className="so-intro so-flow so-step">
         {sitioPrevio ? (
           <BotonVolverSitio href={sitioPrevio} />
         ) : (
-          <a href="/enlaces" aria-label="Volver a enlaces"
-            className="absolute top-5 left-5 w-9 h-9 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-white transition-colors z-10"
-          >
-            <ArrowLeft size={18} />
-          </a>
+          <BotonVolver href="/enlaces" texto="Enlaces" etiqueta="Volver a enlaces" />
         )}
-        <div className="relative px-4 py-14 text-center w-full">
-          <div className="relative">
-            <a href={sitioWeb} className="block w-fit mx-auto">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/ultranet-logo-blanco.svg" alt="Ultranet — Internet a Ultra Velocidad" className="mx-auto" style={{ width: 220 }} />
-            </a>
-            <p className="text-white/80 text-sm mt-7 mb-4">Por favor, seleccioná tu localidad para continuar</p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-w-lg mx-auto">
-              {sucursalesDisponibles.map((cod) => (
-                <button key={cod} type="button" onClick={() => set("cod_sucursal", cod)}
-                  className="flex items-center rounded-full overflow-hidden text-left transition-transform hover:scale-[1.03]"
-                >
-                  <span className="flex items-center justify-center px-3 py-3" style={{ backgroundColor: ACCENT }}>
-                    <MapPin size={16} style={{ color: PURPLE_DARK }} />
-                  </span>
-                  <span className="flex-1 px-3 py-2 text-left" style={{ backgroundColor: "rgba(255,255,255,0.1)" }}>
-                    <span className="block text-white font-bold text-xs leading-tight">{SUCURSALES[cod]}</span>
-                    <span className="block text-white/50 text-[10px] italic">Catamarca</span>
-                  </span>
-                </button>
-              ))}
-            </div>
+        <div>
+          {logo(230)}
+          <p>Por favor, seleccioná tu localidad para continuar</p>
+          <div className="so-locs">
+            {sucursalesDisponibles.map((cod, i) => (
+              <button key={cod} type="button" onClick={() => tocarSucursal(cod)}
+                className={`so-loc${sucursalTocada === cod ? " pick" : ""}`}
+                style={{ animation: `so-panelIn .5s ${0.05 * i}s var(--so-ease-out) both` }}
+              >
+                <span className="so-pin">{PIN}</span>
+                <span><b>{SUCURSALES[cod]}</b><small>Catamarca</small></span>
+              </button>
+            ))}
           </div>
         </div>
+      </section>
+    );
+  } else {
+    contenido = (
+      <div className="so-step">
+        <header className="so-top so-flow">
+          {/* Si eligió la localidad acá, "Volver" lo lleva a esa pantalla; si vino con ?sucursal= fija
+              (QR de una sucursal), no hay pantalla anterior y vuelve al sitio. */}
+          {sucursalInicial === null ? (
+            <BotonVolver texto="Volver" etiqueta="Volver a elegir la localidad" onClick={() => elegirSucursal(null)} />
+          ) : (
+            <BotonVolverSitio href={sitioWeb} />
+          )}
+          {logo(200)}
+          <div className="so-where">
+            {PIN}
+            <span>{SUCURSALES[form.cod_sucursal as number]}, Catamarca</span>
+            {sucursalInicial === null && <button type="button" onClick={() => elegirSucursal(null)}>Cambiar</button>}
+          </div>
+        </header>
+
+        <form onSubmit={handleSubmit} noValidate>
+          {/* Plan */}
+          <section className="so-sec">
+            <div className="so-wrap">
+              <h2 className="so-aparece">{soloTv ? <>Sumá la <strong>TV</strong> a tu internet</> : <>Elegí tu <strong>plan</strong></>}</h2>
+              <div className="so-center so-aparece">
+                <Pestanas
+                  opciones={[{ valor: "tv", texto: "Internet + TV" }, { valor: "net", texto: "Sólo Internet" }, { valor: "cli", texto: "TV (ya soy cliente)" }]}
+                  valor={tipoActual}
+                  onCambio={cambiarTipo}
+                />
+              </div>
+              {soloTv && <p className="so-cli-note">Si ya tenés internet con nosotros, elegí el plan de TV y te contactamos para sumarlo.</p>}
+
+              <div id="so-plan">
+                {planesLoading ? (
+                  <p className="so-no-plans"><Loader2 size={16} className="animate-spin inline mr-2" />Cargando planes…</p>
+                ) : planesFiltrados.length > 0 && (
+                  <div className={`so-plans${planesFiltrados.length === 1 ? " one" : ""}`}>
+                    {planesFiltrados.map((plan) => {
+                      const activo = form.velocidad === plan.nombre;
+                      const mb = plan.tipo === "tv" ? NaN : parseInt(plan.nombre, 10);
+                      const itemsGrid = plan.incluye.filter((it) => it.icono !== "instalacion");
+                      const instalacion = plan.incluye.find((it) => it.icono === "instalacion");
+                      const conDescuento = plan.precio_lista !== null && plan.precio_lista > plan.precio;
+                      const condAbiertas = condicionesAbiertas.includes(plan.id);
+                      return (
+                        <article key={plan.id} tabIndex={0}
+                          className={`so-plan${activo ? " sel" : ""}${condAbiertas ? " open-cond" : ""}`}
+                          onClick={() => elegirPlan(plan)}
+                          onKeyDown={(e) => { if (e.key === "Enter") elegirPlan(plan); }}
+                        >
+                          <div className="so-plan-head so-flow">
+                            <span className="so-tag">{etiquetaPlan(plan)}</span>
+                            {isNaN(mb)
+                              ? <div className="so-mb"><b style={{ fontSize: 34, letterSpacing: "-.8px" }}>{plan.nombre}</b></div>
+                              : <div className="so-mb"><b>{mb}</b><span>Mb</span></div>}
+                            <div className="so-name">{subtituloPlan(plan)}</div>
+                          </div>
+                          <div className="so-plan-body">
+                            {!isNaN(mb) && (
+                              <div className="so-speeds">
+                                <span><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg>{mb} Mb</span>
+                                <span><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg>{Math.round(mb * 0.1)} Mb</span>
+                              </div>
+                            )}
+                            {itemsGrid.length > 0 && (
+                              <ul className="so-feat">
+                                {itemsGrid.map((item, i) => (
+                                  <li key={i}><span><b>{item.titulo}</b> <small>{item.texto}</small></span></li>
+                                ))}
+                              </ul>
+                            )}
+                            {instalacion && (
+                              <div className="so-inst">{instalacion.titulo}<small>{instalacion.texto || "Te conectamos sin costo adicional"}</small></div>
+                            )}
+                            {plan.precio > 0 && (
+                              <div className="so-price">
+                                <div>
+                                  {conDescuento && <span className="so-promo">PROMO</span>}
+                                  <div className="so-now"><b>{pesos(plan.precio)}</b><span>por mes</span></div>
+                                </div>
+                                {conDescuento && (
+                                  <div className="so-was">
+                                    Precio de lista <s>{pesos(plan.precio_lista as number)}</s><br />
+                                    <span className="so-save">Ahorrás {pesos((plan.precio_lista as number) - plan.precio)}</span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            <div className="so-plan-foot">
+                              {plan.condiciones ? (
+                                <button type="button" className="so-cond-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCondicionesAbiertas((ids) => ids.includes(plan.id) ? ids.filter((id) => id !== plan.id) : [...ids, plan.id]);
+                                  }}
+                                >
+                                  Ver condiciones de la promoción
+                                </button>
+                              ) : <span />}
+                              <span className="so-choose">{activo ? "Plan elegido" : "Elegir"}</span>
+                            </div>
+                            {plan.condiciones && (
+                              <div className="so-cond"><div>
+                                {plan.condiciones.split("\n").map((linea, i) => linea.trim() && <p key={i}>{linea.trim()}</p>)}
+                              </div></div>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {!soloTv && (
+                <div className={`so-other so-aparece${form.velocidad === "Otra" ? " open" : ""}`}>
+                  <button type="button" onClick={() => set("velocidad", form.velocidad === "Otra" ? "" : "Otra")}>
+                    ¿Necesitás otra velocidad? <u>Contanos cuál</u>
+                  </button>
+                  <div className="so-other-box"><div>
+                    {form.velocidad === "Otra" && (
+                      <div style={{ marginTop: 6 }}>
+                        <Campo id="so-otra" label="¿Qué velocidad necesitás?" placeholder="Ej. 700 Mb" autoFocus
+                          value={form.velocidadOtra} onChange={(v) => set("velocidadOtra", v)} />
+                      </div>
+                    )}
+                  </div></div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Datos */}
+          <section className="so-sec">
+            <div className="so-wrap">
+              <h2 className="so-aparece">Tus <strong>datos</strong></h2>
+              <div className="so-card so-aparece">
+                <div id="so-nombre">
+                  <Campo id="so-f-nombre" label="Nombre y apellido*" autoComplete="name" error={errores.nombre}
+                    value={form.titular_apellido_nombre} onChange={(v) => setCampo("titular_apellido_nombre", v, "nombre")} />
+                </div>
+                <div className="so-doc" id="so-documento">
+                  <span>Documento*</span>
+                  <Pestanas chica
+                    opciones={TIPOS_DOCUMENTO.map((t) => ({ valor: t as string, texto: t }))}
+                    valor={form.titular_tipo_documento}
+                    onCambio={(v) => set("titular_tipo_documento", v)}
+                  />
+                  <Campo id="so-f-doc" label="N.º de documento*" inputMode="numeric" placeholder="Ej. 30123456" error={errores.documento}
+                    value={form.titular_numero_documento} onChange={(v) => setCampo("titular_numero_documento", v, "documento")} />
+                </div>
+                <div className="so-grid2">
+                  <div id="so-telefono">
+                    <Campo id="so-f-tel" label="Teléfono*" type="tel" inputMode="tel" placeholder="Ej. 3834123456" autoComplete="tel" error={errores.telefono}
+                      value={form.titular_telefono} onChange={(v) => setCampo("titular_telefono", v, "telefono")} />
+                  </div>
+                  {!soloTv && (
+                    <div id="so-email">
+                      <Campo id="so-f-mail" label="Correo electrónico" type="email" autoComplete="email" error={errores.email}
+                        value={form.titular_email} onChange={(v) => setCampo("titular_email", v, "email")} />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Domicilio (los clientes de TV ya tienen domicilio: no se pide) */}
+          {!soloTv && (
+            <section className="so-sec">
+              <div className="so-wrap">
+                <h2 className="so-aparece">¿Dónde <strong>instalamos</strong>?</h2>
+                <div className="so-card so-aparece" id="so-mapa">
+                  <UbicacionMapPicker
+                    lat={form.inm_lat}
+                    lng={form.inm_lng}
+                    onChange={(lat, lng) => {
+                      setForm((f) => ({ ...f, inm_lat: lat, inm_lng: lng }));
+                      if (errores.mapa) setErrores((e) => ({ ...e, mapa: undefined }));
+                    }}
+                    centro={form.cod_sucursal ? SUCURSAL_COORDS[form.cod_sucursal] ?? null : null}
+                    error={errores.mapa}
+                  />
+                  <div className="so-grid2">
+                    <Campo id="so-f-barrio" label="Barrio" value={form.titular_barrio} onChange={(v) => set("titular_barrio", v)} />
+                    <Campo id="so-f-loc" label="Localidad" value={form.titular_localidad} onChange={(v) => set("titular_localidad", v)} />
+                  </div>
+                  <div className="so-grid4">
+                    <Campo id="so-f-calle" label="Calle" value={form.titular_calle} onChange={(v) => set("titular_calle", v)} />
+                    <Campo id="so-f-num" label="N.º" value={form.titular_numero} onChange={(v) => set("titular_numero", v)} />
+                    <Campo id="so-f-piso" label="Piso" value={form.titular_piso} onChange={(v) => set("titular_piso", v)} />
+                    <Campo id="so-f-dpto" label="Dpto" value={form.titular_dpto} onChange={(v) => set("titular_dpto", v)} />
+                  </div>
+                  <Campo id="so-f-ref" label="Punto de referencia" placeholder="Ej. frente a la plaza, casa con portón verde…"
+                    value={form.referencia} onChange={(v) => set("referencia", v)} />
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Enviar */}
+          <section className="so-send">
+            <div className="so-wrap">
+              <p className="so-resume">
+                {errores.plan
+                  ? <b style={{ color: "#D64545" }}>{errores.plan}</b>
+                  : planSeleccionado
+                    ? <>Elegiste <b>{nombrePlan(planSeleccionado)}</b> a <b>{pesos(planSeleccionado.precio)}/mes</b></>
+                    : form.velocidad === "Otra"
+                      ? <>Elegiste <b>otra velocidad</b>: te contactamos para contarte las opciones</>
+                      : "Elegí un plan para continuar"}
+              </p>
+              {error && <p className="so-error">{error}</p>}
+              <button type="submit" disabled={sending} className="so-btn so-btn-dark">
+                {sending && <Loader2 size={18} className="animate-spin" />}
+                {sending ? "Enviando…" : "Quiero mi conexión"}
+              </button>
+              <p>
+                Esta solicitud no implica el perfeccionamiento del contrato hasta que se realice la instalación del servicio en tu domicilio, sujeto a factibilidad técnica del área.{" "}
+                {/* Aviso de la Ley 25.326 de Protección de Datos Personales */}
+                Al enviar esta solicitud aceptás que Ultranet use tus datos para gestionarla y contactarte. Podés pedir acceso, corrección o eliminación de tus datos escribiendo a contacto@ultranet.com.ar.{" "}
+                <a href="/privacidad">Política de privacidad</a>
+              </p>
+            </div>
+          </section>
+        </form>
+        <footer className="so-footer">
+          ¿Dudas? Llamanos al <a href="tel:08001990008">0800-199-0008 (int. 1)</a> · <a href={`${sitioWeb.replace(/\/$/, "")}/legales.html`}>Legales y tarifas</a>
+        </footer>
       </div>
     );
   }
 
   return (
-    <div className={`${jakarta.className} min-h-screen bg-white`}>
-      {/* Hero morado */}
-      <div className="relative overflow-hidden px-4 pt-10 pb-12 sm:pb-16 text-center" style={{ background: PURPLE_DARK }}>
-        <BurbujasDecorativas />
-        {/* Si eligió la localidad acá, "Volver" lo lleva a esa pantalla; si vino con ?sucursal= fija
-            (QR de una sucursal), no hay pantalla anterior y vuelve al sitio. */}
-        {sucursalInicial === null ? (
-          <BotonVolver texto="Volver" etiqueta="Volver a elegir la localidad" onClick={() => set("cod_sucursal", null)} />
-        ) : (
-          <BotonVolverSitio href={sitioWeb} />
-        )}
-        <div className="relative">
-          <a href={sitioWeb} className="block w-fit mx-auto">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/ultranet-logo-blanco.svg" alt="Ultranet — Internet a Ultra Velocidad" className="mx-auto" style={{ width: 220 }} />
-          </a>
-
-          {sucursalInicial === null ? (
-            <button type="button" onClick={() => set("cod_sucursal", null)}
-              className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 rounded-full px-4 py-2 mt-7 transition-colors"
-            >
-              <MapPin size={15} style={{ color: ACCENT }} />
-              <span className="text-white text-sm font-semibold">{SUCURSALES[form.cod_sucursal as number]}, Catamarca</span>
-              <span className="text-white/60 text-xs underline underline-offset-2">Cambiar</span>
-            </button>
-          ) : (
-            <div className="inline-flex items-center gap-2 bg-white/10 rounded-full px-4 py-2 mt-7">
-              <MapPin size={15} style={{ color: ACCENT }} />
-              <span className="text-white text-sm font-semibold">{SUCURSALES[form.cod_sucursal as number]}, Catamarca</span>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <form onSubmit={handleSubmit} className="max-w-4xl mx-auto px-4 pt-8 pb-14 space-y-6">
-        {/* Servicios */}
-        <div>
-          <h2 className="text-2xl font-extrabold text-slate-900 text-center mb-4">{soloTv ? "Sumá la TV a tu internet" : "Elegí tu plan"}</h2>
-
-          <div className="flex justify-center mb-5">
-            <div className="inline-flex rounded-full p-1" style={{ backgroundColor: "#F1F1F1" }}>
-              <button type="button" onClick={() => { setSoloTv(false); setForm((f) => ({ ...f, go_tv: true, velocidad: "" })); }}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition-colors"
-                style={go_tv_style(form.go_tv && !soloTv, true)}
-              >
-                <Wifi size={14} /> Internet + TV
-              </button>
-              <button type="button" onClick={() => { setSoloTv(false); setForm((f) => ({ ...f, go_tv: false, velocidad: "" })); }}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition-colors"
-                style={go_tv_style(!form.go_tv && !soloTv, true)}
-              >
-                <Wifi size={14} /> Sólo Internet
-              </button>
-              <button type="button" onClick={() => { setSoloTv(true); setForm((f) => ({ ...f, go_tv: true, velocidad: "" })); }}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition-colors"
-                style={go_tv_style(soloTv, true)}
-              >
-                <Tv size={14} /> TV (ya soy cliente)
-              </button>
-            </div>
-          </div>
-
-          {soloTv && (
-            <p className="text-center text-sm text-slate-600 mb-4 px-4">
-              Si ya tenés internet con nosotros, elegí el plan de TV y te contactamos para sumarlo.
-            </p>
-          )}
-          {planesLoading ? (
-            <div className="flex items-center justify-center gap-2 text-slate-400 text-sm py-8">
-              <Loader2 size={16} className="animate-spin" /> Cargando planes…
-            </div>
-          ) : planesFiltrados.length > 0 && (
-            <div className={`grid gap-4 ${soloTv ? "grid-cols-1 sm:grid-cols-1 max-w-md mx-auto w-full" : "grid-cols-1 sm:grid-cols-2"}`}>
-              {planesFiltrados.map((plan) => {
-                const activo = form.velocidad === plan.nombre;
-                const esTv = plan.tipo === "tv";
-                const partes = esTv ? null : plan.nombre.match(/^(\d+)\s*(.*)$/);
-                const itemsGrid = plan.incluye.filter((it) => it.icono !== "instalacion");
-                const instalacion = plan.incluye.find((it) => it.icono === "instalacion");
-                return (
-                  <button key={plan.id} type="button" onClick={() => set("velocidad", activo ? "" : plan.nombre)}
-                    className={`relative w-full rounded-[20px] overflow-hidden text-left flex flex-col transform-gpu transition-all duration-200 ease-out hover:-translate-y-1.5 active:scale-[0.98] active:duration-75 ${
-                      activo ? "-translate-y-1.5" : "shadow-[0_1px_2px_rgba(0,0,0,0.05)] hover:shadow-[0_24px_40px_-24px_rgba(46,18,82,0.45)]"
-                    }`}
-                    style={{
-                      boxShadow: activo ? `0 24px 40px -24px ${PURPLE_DARK}73` : undefined,
-                      outline: activo ? `2px solid ${PURPLE}` : "2px solid transparent",
-                      outlineOffset: 2,
-                      WebkitTransform: "translateZ(0)",
-                      WebkitBackfaceVisibility: "hidden",
-                    }}
-                  >
-                    <div className="relative w-full px-5 pt-3 pb-2" style={{ backgroundColor: PURPLE_DARK }}>
-                      <div className="flex items-center justify-between">
-                        <span className="inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold" style={{ backgroundColor: ACCENT, color: PURPLE_DARK }}>
-                          {esTv ? "TV" : form.go_tv ? <>Internet + <strong>GOtv</strong></> : "Internet"}
-                        </span>
-                        <span className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 transition-all duration-200 ${activo ? "scale-110" : "scale-100"}`}
-                          style={{ border: `2px solid ${activo ? ACCENT : "rgba(255,255,255,0.5)"}`, backgroundColor: activo ? ACCENT : "transparent" }}
-                        >
-                          {activo && <Check size={12} style={{ color: PURPLE_DARK }} strokeWidth={3} />}
-                        </span>
-                      </div>
-                      <h3 className="text-white font-semibold text-lg mt-1.5">
-                        {esTv ? plan.nombre : `Fibra ${partes ? partes[1] : plan.nombre}${partes?.[2] ? ` ${partes[2]}` : ""}`}
-                      </h3>
-                    </div>
-
-                    <div className="relative w-full px-5 pt-4 pb-4 flex-1 flex flex-col transform-gpu" style={{ backgroundColor: LILAC_SOFT, WebkitTransform: "translateZ(0)", WebkitBackfaceVisibility: "hidden" }}>
-                      {partes && (
-                        <div className="flex items-center gap-2 mb-3 text-sm font-bold" style={{ color: PURPLE_DARK }}>
-                          <span className="inline-flex items-center gap-0.5"><ArrowDown size={14} />{partes[1]} Mb</span>
-                          <span className="w-px h-4" style={{ backgroundColor: "rgba(46,18,82,0.2)" }} />
-                          <span className="inline-flex items-center gap-0.5"><ArrowUp size={14} />{Math.round(Number(partes[1]) * 0.1)} Mb</span>
-                        </div>
-                      )}
-
-                      {itemsGrid.length > 0 && (
-                        <ul className="space-y-1.5 mb-3">
-                          {itemsGrid.map((item, i) => {
-                            const Icono = ICONO_COMPONENTE[item.icono];
-                            return (
-                              <li key={i} className="flex items-start gap-2 text-sm" style={{ color: PURPLE_DARK }}>
-                                <span className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: "#fff" }}>
-                                  <Icono size={11} style={{ color: PURPLE_DARK }} />
-                                </span>
-                                <span><strong>{item.titulo}</strong>{item.texto ? `: ${item.texto}` : ""}</span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-
-                      {instalacion && (
-                        <span className="inline-flex self-start items-center gap-1.5 text-xs font-semibold px-3.5 py-1 rounded-full mb-3" style={{ backgroundColor: ACCENT, color: PURPLE_DARK }}>
-                          − {instalacion.titulo}
-                        </span>
-                      )}
-
-                      {plan.precio > 0 && (
-                        <div className="mt-auto">
-                          <div className="flex items-end justify-center gap-1 pt-1 pb-1">
-                            <span className="text-xl font-extrabold mt-2.5" style={{ color: PURPLE_DARK }}>$</span>
-                            <span className="text-5xl font-extrabold leading-none" style={{ color: PURPLE_DARK, letterSpacing: "-2px" }}>
-                              {Math.round(plan.precio).toLocaleString("es-AR")}
-                            </span>
-                            <span className="text-sm font-medium mt-2.5" style={{ color: PURPLE_DARK }}>/mes</span>
-                          </div>
-                          {plan.precio_lista !== null && plan.precio_lista > plan.precio && (
-                            <div className="flex items-center justify-center gap-2 text-xs mb-2" style={{ color: "#8A8798" }}>
-                              Precio de lista <span className="line-through">{pesos(plan.precio_lista)}</span>
-                              <span className="inline-flex items-center gap-1 font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: TEAL_SOFT, color: TEAL_DARK }}>
-                                <Tag size={11} /> ahorrás {pesos(plan.precio_lista - plan.precio)}
-                              </span>
-                            </div>
-                          )}
-                          {plan.condiciones && (
-                            <span
-                              role="button"
-                              tabIndex={0}
-                              onClick={(e) => { e.stopPropagation(); e.preventDefault(); setCondicionesPlan(plan); }}
-                              onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); e.preventDefault(); setCondicionesPlan(plan); } }}
-                              className="flex items-center justify-center gap-1 text-[13.5px] font-semibold cursor-pointer hover:opacity-75 transition-opacity"
-                              style={{ color: PURPLE_DARK }}
-                            >
-                              Ver tarifas y condiciones
-                              <span className="w-[22px] h-[22px] rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: "#8A8798" }}>
-                                <ChevronRight size={12} className="text-white" />
-                              </span>
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {!soloTv && (<>
-          {/* "Otra velocidad": franja completa debajo de los planes, con el mismo peso visual
-              que una tarjeta — para que no pase desapercibida como un link chico */}
-          <button type="button" onClick={() => set("velocidad", form.velocidad === "Otra" ? "" : "Otra")}
-            className={`relative w-full flex items-center gap-2.5 rounded-2xl border-2 border-dashed px-4 py-3.5 mt-3 transition-colors ${form.velocidad === "Otra" ? "" : "border-slate-300 hover:border-slate-400"}`}
-            style={form.velocidad === "Otra" ? { borderColor: PURPLE_DARK, backgroundColor: "#faf8fc" } : undefined}
-          >
-            <span className="flex items-center justify-center w-8 h-8 rounded-full flex-shrink-0" style={{ backgroundColor: form.velocidad === "Otra" ? ACCENT : "#e2e8f0" }}>
-              <Plus size={18} className="text-slate-500" style={form.velocidad === "Otra" ? { color: PURPLE_DARK } : undefined} />
-            </span>
-            <span className="text-sm font-bold" style={{ color: form.velocidad === "Otra" ? PURPLE_DARK : "#475569" }}>
-              ¿Necesitás otra velocidad? Contanos cuál
-            </span>
-            {form.velocidad === "Otra" && (
-              <span className="ml-auto w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: ACCENT }}>
-                <Check size={12} style={{ color: PURPLE_DARK }} strokeWidth={3} />
-              </span>
-            )}
-          </button>
-          {form.velocidad === "Otra" && (
-            <div className="mt-3">
-              <label className={labelClass}>¿Qué velocidad necesitás?</label>
-              <input value={form.velocidadOtra} onChange={(e) => set("velocidadOtra", e.target.value)} placeholder="Ej. 700MB" className={inputClass} style={inputStyle} autoFocus />
-            </div>
-          )}
-          </>)}
-        </div>
-
-        {/* Datos personales */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
-          <h2 className="text-slate-900 font-extrabold text-base">Tus datos</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="Nombre y apellido" required>
-              <input value={form.titular_apellido_nombre} onChange={(e) => set("titular_apellido_nombre", e.target.value)} className={inputClass} style={inputStyle} />
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Documento" required>
-                <select value={form.titular_tipo_documento} onChange={(e) => set("titular_tipo_documento", e.target.value)} className={inputClass} style={inputStyle}>
-                  {TIPOS_DOCUMENTO.map((t) => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </Field>
-              <Field label="N° documento" required>
-                <input value={form.titular_numero_documento} onChange={(e) => set("titular_numero_documento", e.target.value)} className={inputClass} style={inputStyle} inputMode="numeric" />
-              </Field>
-            </div>
-            <Field label="Teléfono" required>
-              <input value={form.titular_telefono} onChange={(e) => set("titular_telefono", e.target.value)} className={inputClass} style={inputStyle} inputMode="tel" placeholder="Ej. 3834123456" />
-            </Field>
-            {!soloTv && (
-              <Field label="Correo electrónico">
-                <input type="email" value={form.titular_email} onChange={(e) => set("titular_email", e.target.value)} className={inputClass} style={inputStyle} />
-              </Field>
-            )}
-          </div>
-        </div>
-
-        {/* Domicilio */}
-        {!soloTv && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
-          <h2 className="text-slate-900 font-extrabold text-base">¿Dónde instalamos?<span className="text-rose-500 ml-0.5">*</span></h2>
-          <UbicacionMapPicker
-            lat={form.inm_lat}
-            lng={form.inm_lng}
-            onChange={(lat, lng) => setForm((f) => ({ ...f, inm_lat: lat, inm_lng: lng }))}
-            color={PURPLE_DARK}
-            centro={form.cod_sucursal ? SUCURSAL_COORDS[form.cod_sucursal] ?? null : null}
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="Barrio">
-              <input value={form.titular_barrio} onChange={(e) => set("titular_barrio", e.target.value)} className={inputClass} style={inputStyle} />
-            </Field>
-            <Field label="Localidad">
-              <input value={form.titular_localidad} onChange={(e) => set("titular_localidad", e.target.value)} className={inputClass} style={inputStyle} />
-            </Field>
-            <div className="grid grid-cols-3 gap-3 sm:col-span-2">
-              <Field label="Calle">
-                <input value={form.titular_calle} onChange={(e) => set("titular_calle", e.target.value)} className={inputClass} style={inputStyle} />
-              </Field>
-              <Field label="N°">
-                <input value={form.titular_numero} onChange={(e) => set("titular_numero", e.target.value)} className={inputClass} style={inputStyle} />
-              </Field>
-              <Field label="Piso/Dpto">
-                <div className="flex gap-1">
-                  <input value={form.titular_piso} onChange={(e) => set("titular_piso", e.target.value)} placeholder="Piso" className={inputClass} style={inputStyle} />
-                  <input value={form.titular_dpto} onChange={(e) => set("titular_dpto", e.target.value)} placeholder="Dpto" className={inputClass} style={inputStyle} />
-                </div>
-              </Field>
-            </div>
-            <Field label="Punto de referencia">
-              <input value={form.referencia} onChange={(e) => set("referencia", e.target.value)} placeholder="Ej. frente a la plaza, casa con portón verde…" className={`${inputClass} sm:col-span-2`} style={inputStyle} />
-            </Field>
-          </div>
-        </div>
-        )}
-
-        {error && (
-          <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-600 rounded-xl px-4 py-3 text-sm">
-            <AlertCircle size={16} /> {error}
-          </div>
-        )}
-
-        <button type="submit" disabled={sending}
-          className="w-full font-bold py-4 rounded-full text-base shadow-lg transition-opacity disabled:opacity-50 flex items-center justify-center gap-2"
-          style={{ backgroundColor: ACCENT, color: PURPLE_DARK, boxShadow: `0 10px 25px -5px ${ACCENT}66` }}
-        >
-          {sending && <Loader2 size={18} className="animate-spin" />}
-          {sending ? "Enviando…" : "Quiero mi conexión"}
-        </button>
-
-        <p className="text-xs text-slate-400 text-center leading-relaxed px-4">
-          Esta solicitud no implica el perfeccionamiento del contrato hasta que se realice la instalación del servicio en tu domicilio, sujeto a factibilidad técnica del área.{" "}
-          {/* Aviso de la Ley 25.326 de Protección de Datos Personales */}
-          Al enviar esta solicitud aceptás que Ultranet use tus datos para gestionarla y contactarte. Podés pedir acceso, corrección o eliminación de tus datos escribiendo a contacto@ultranet.com.ar.{" "}
-          <a href="/privacidad" className="underline underline-offset-2 hover:text-slate-600">Política de privacidad</a>
-        </p>
-      </form>
-
-      {condicionesPlan && condicionesPlan.condiciones && (
-        <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-900/50" onClick={() => setCondicionesPlan(null)}>
-          <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-lg bg-white rounded-2xl shadow-xl p-6 sm:p-7"
-          >
-            <button type="button" onClick={() => setCondicionesPlan(null)} aria-label="Cerrar"
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors"
-            >
-              <X size={20} />
-            </button>
-            <div className="flex items-start gap-4">
-              <div className="w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: LILAC_SOFT }}>
-                <FileText size={20} style={{ color: PURPLE_DARK }} />
-              </div>
-              <div className="pr-6">
-                <h3 className="text-base font-extrabold text-slate-900">Condiciones de la promoción – Plan {condicionesPlan.nombre}</h3>
-                <ul className="mt-3 space-y-2 text-sm text-slate-700 leading-relaxed">
-                  {condicionesPlan.condiciones.split("\n").map((linea, i) => linea.trim() && (
-                    <li key={i} className="flex gap-2.5">
-                      <span className="mt-2 w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: PURPLE }} />
-                      <span>{linea.trim()}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-            <div className="flex justify-end mt-6">
-              <button type="button" onClick={() => setCondicionesPlan(null)}
-                className="px-5 py-2.5 rounded-xl text-sm font-bold text-white transition-opacity hover:opacity-90"
-                style={{ backgroundColor: PURPLE_DARK }}
-              >
-                Entendido
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+    <div className={`${jakarta.className} so-root`}>
+      <style>{CSS}</style>
+      {contenido}
     </div>
   );
 }
 
-function go_tv_style(current: boolean, esteBoton: boolean): React.CSSProperties {
-  const activo = current === esteBoton;
-  return activo
-    ? { backgroundColor: PURPLE_DARK, color: ACCENT }
-    : { backgroundColor: "transparent", color: "#8A8798" };
+// Estilos de solicitud.html (ultranet-web), con el prefijo so-
+const CSS = `
+.so-root {
+  --so-purple: #6B3FA0; --so-purple-dark: #2E1252; --so-accent: #3FE0F5; --so-lilac-soft: #EBE1F7;
+  --so-gray-bg: #F1F1F1; --so-gray: #8A8798; --so-text: #2E1252;
+  --so-ease: cubic-bezier(.28,.42,.59,.86); --so-ease-out: cubic-bezier(.22,.8,.24,1);
+  min-height: 100vh; background: #fff; color: var(--so-text); -webkit-font-smoothing: antialiased; overflow-x: hidden;
 }
+.so-root button, .so-root input { font-family: inherit; }
+.so-wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+.so-center { text-align: center; }
+
+/* Luz en movimiento (la misma de los bloques violetas de la web) */
+.so-flow { position: relative; isolation: isolate; overflow: hidden; }
+.so-flow::before { content: ""; position: absolute; inset: -60%; z-index: -1; pointer-events: none;
+  background: radial-gradient(22% 36% at 26% 38%, rgba(63,224,245,.26), transparent 70%),
+              radial-gradient(28% 42% at 72% 62%, rgba(139,85,192,.6), transparent 70%);
+  animation: so-flow 9s ease-in-out infinite alternate; }
+@keyframes so-flow {
+  0%   { transform: translate3d(-8%, -6%, 0) rotate(0deg); }
+  50%  { transform: translate3d(6%, 4%, 0) rotate(10deg) scale(1.05); }
+  100% { transform: translate3d(-3%, 7%, 0) rotate(-6deg); }
+}
+@keyframes so-panelIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes so-pop { 0% { transform: scale(.96); } 60% { transform: scale(1.02); } 100% { transform: scale(1); } }
+@keyframes so-shake { 10%, 90% { transform: translateX(-1px); } 30%, 70% { transform: translateX(-4px); } 50% { transform: translateX(4px); } }
+.so-step, .so-aparece { animation: so-panelIn .6s var(--so-ease-out) both; }
+
+/* Botones */
+.so-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 22px 10px; border-radius: 100px; border: 1.5px solid transparent; font-size: 15px; font-weight: 600; cursor: pointer; transition: .3s var(--so-ease); }
+.so-btn:disabled { opacity: .6; cursor: default; }
+.so-btn-dark { background: var(--so-purple-dark); color: var(--so-accent); position: relative; isolation: isolate; overflow: hidden; }
+.so-btn-dark::before { content: ""; position: absolute; inset: -80%; z-index: -1; pointer-events: none;
+  background: radial-gradient(22% 40% at 28% 40%, rgba(63,224,245,.28), transparent 70%), radial-gradient(28% 45% at 72% 60%, rgba(139,85,192,.6), transparent 70%);
+  animation: so-flow 6s ease-in-out infinite alternate; }
+.so-btn-dark:hover:not(:disabled) { background: var(--so-purple); color: #fff; }
+.so-btn-line { border-color: var(--so-purple-dark); color: var(--so-purple-dark); background: transparent; }
+.so-btn-line:hover { background: var(--so-purple-dark); color: #fff; }
+
+/* Paso 1: localidad */
+.so-intro { min-height: 100vh; background: var(--so-purple-dark); color: #fff; display: flex; align-items: center; justify-content: center; padding: 50px 20px; text-align: center; }
+.so-intro p { margin: 34px 0 20px; font-size: 16px; font-weight: 500; opacity: .9; }
+.so-locs { display: grid; grid-template-columns: repeat(3, minmax(0, 210px)); gap: 12px; justify-content: center; }
+.so-loc { display: flex; align-items: center; gap: 12px; text-align: left; border: 1.5px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: #fff; border-radius: 18px; padding: 10px 14px 10px 10px; cursor: pointer; transition: transform .35s var(--so-ease-out), background .3s, border-color .3s; }
+.so-loc:hover { transform: translateY(-3px); background: rgba(255,255,255,.12); border-color: var(--so-accent); }
+.so-pin { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--so-accent); color: var(--so-purple-dark); display: grid; place-items: center; }
+.so-root svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.so-pin svg { width: 17px; height: 17px; }
+.so-loc b { display: block; font-size: 14.5px; font-weight: 700; }
+.so-loc small { font-size: 12px; opacity: .65; }
+.so-loc.pick { animation: so-pop .35s var(--so-ease-out) !important; background: var(--so-accent); color: var(--so-purple-dark); border-color: var(--so-accent); }
+.so-loc.pick .so-pin { background: var(--so-purple-dark); color: var(--so-accent); }
+
+/* Paso 2: encabezado */
+.so-top { background: var(--so-purple-dark); color: #fff; text-align: center; padding: 34px 20px 30px; }
+.so-where { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; background: rgba(255,255,255,.1); border-radius: 100px; padding: 6px 8px 6px 14px; font-size: 14px; font-weight: 600; }
+.so-where svg { width: 15px; height: 15px; stroke: var(--so-accent); }
+.so-where button { border: 0; background: rgba(255,255,255,.14); color: var(--so-accent); font-size: 12.5px; font-weight: 700; padding: 4px 10px; border-radius: 100px; cursor: pointer; transition: background .25s; }
+.so-where button:hover { background: var(--so-accent); color: var(--so-purple-dark); }
+
+.so-sec { padding: 46px 0 6px; }
+.so-sec h2 { font-size: clamp(24px, 3vw, 32px); font-weight: 500; text-align: center; margin-bottom: 20px; }
+.so-sec h2 strong { font-weight: 800; }
+
+/* Pestañas con píldora deslizante */
+.so-tabs { display: inline-flex; flex-wrap: wrap; justify-content: center; background: var(--so-gray-bg); border-radius: 100px; padding: 5px; position: relative; }
+.so-tabs button { position: relative; z-index: 1; border: 0; background: none; cursor: pointer; font-size: 15px; font-weight: 600; padding: 9px 20px; border-radius: 100px; color: var(--so-purple-dark); transition: color .3s; }
+.so-tabs button.on { color: var(--so-accent); }
+.so-tabs:not(.listo) button.on { background: var(--so-purple-dark); }
+.so-pill { position: absolute; left: 0; top: 0; border-radius: 100px; background: var(--so-purple-dark); transition: transform .45s var(--so-ease-out), width .45s var(--so-ease-out), height .45s var(--so-ease-out); pointer-events: none; }
+.so-tabs.small { padding: 4px; }
+.so-tabs.small button { font-size: 13.5px; padding: 7px 16px; }
+
+/* Tarjetas de plan */
+.so-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 18px; margin-top: 26px; align-items: start; }
+.so-plans.one { grid-template-columns: minmax(0, 420px); justify-content: center; }
+.so-plan { border-radius: 22px; overflow: hidden; background: var(--so-lilac-soft); border: 2px solid transparent; cursor: pointer; display: flex; flex-direction: column;
+  transition: transform .4s var(--so-ease-out), box-shadow .4s, border-color .3s; animation: so-panelIn .55s var(--so-ease-out) both; }
+.so-plan:nth-child(2) { animation-delay: .07s; } .so-plan:nth-child(3) { animation-delay: .14s; }
+.so-plan:hover { transform: translateY(-4px); box-shadow: 0 16px 34px rgba(46,18,82,.12); }
+.so-plan:focus-visible { outline: 2px solid var(--so-purple); outline-offset: 3px; }
+.so-plan.sel { border-color: var(--so-purple-dark); box-shadow: 0 16px 34px rgba(46,18,82,.16); animation: so-pop .4s var(--so-ease-out); }
+.so-plan-head { background: var(--so-purple-dark); color: #fff; padding: 16px 20px 18px; }
+.so-plan:nth-child(2) .so-plan-head { background: var(--so-purple); }
+.so-plan:nth-child(3) .so-plan-head { background: #0A7F98; }
+.so-tag { display: inline-block; background: var(--so-accent); color: var(--so-purple-dark); font-size: 11px; font-weight: 700; letter-spacing: .4px; padding: 2px 10px; border-radius: 100px; }
+.so-mb { display: flex; align-items: baseline; gap: 6px; margin-top: 8px; }
+.so-mb b { font-size: 52px; font-weight: 800; letter-spacing: -2px; line-height: 1; }
+.so-mb span { font-size: 15px; font-weight: 700; color: var(--so-accent); }
+.so-name { font-size: 15px; font-weight: 600; margin-top: 4px; opacity: .9; }
+.so-plan-body { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+.so-speeds { display: flex; gap: 16px; font-size: 14px; font-weight: 600; }
+.so-speeds span { display: inline-flex; align-items: center; gap: 5px; }
+.so-speeds svg { width: 14px; height: 14px; stroke: var(--so-purple); stroke-width: 2.4; }
+.so-feat { list-style: none; display: grid; gap: 6px; }
+.so-feat li { font-size: 14px; line-height: 1.4; display: flex; gap: 8px; }
+.so-feat li::before { content: "-"; color: var(--so-purple); font-weight: 800; }
+.so-feat li small { color: var(--so-gray); font-weight: 500; font-size: 100%; }
+.so-inst { background: #fff; border-radius: 14px; padding: 9px 12px; font-size: 13.5px; font-weight: 700; }
+.so-inst small { display: block; font-weight: 500; color: var(--so-gray); font-size: 12.5px; }
+.so-price { margin-top: auto; padding-top: 6px; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.so-promo { font-size: 11px; font-weight: 800; letter-spacing: .5px; background: var(--so-purple-dark); color: var(--so-accent); padding: 2px 9px; border-radius: 100px; }
+.so-now { display: flex; align-items: baseline; gap: 4px; margin-top: 4px; }
+.so-now b { font-size: 34px; font-weight: 800; letter-spacing: -1px; }
+.so-now span { font-size: 13px; font-weight: 600; color: var(--so-gray); }
+.so-was { text-align: right; font-size: 12.5px; color: var(--so-gray); }
+.so-was s { font-weight: 700; }
+.so-save { display: inline-block; margin-top: 4px; background: var(--so-accent); color: var(--so-purple-dark); font-weight: 800; font-size: 12px; padding: 3px 10px; border-radius: 100px; }
+.so-plan-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.so-cond-btn { border: 0; background: none; font-size: 12.5px; font-weight: 600; color: var(--so-purple); text-decoration: underline; cursor: pointer; padding: 0; }
+.so-choose { font-size: 13px; font-weight: 700; padding: 6px 14px; border-radius: 100px; background: #fff; color: var(--so-purple-dark); transition: .3s var(--so-ease); }
+.so-plan.sel .so-choose { background: var(--so-purple-dark); color: var(--so-accent); }
+.so-cond { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .45s var(--so-ease-out); }
+.so-cond > div { overflow: hidden; }
+.so-cond p { font-size: 12.5px; line-height: 1.6; color: #5A5068; padding-top: 4px; }
+.so-plan.open-cond .so-cond { grid-template-rows: 1fr; }
+.so-cli-note { white-space: nowrap; margin: 22px auto -6px; text-align: center; font-size: 15px; line-height: 1.6; color: var(--so-gray); animation: so-panelIn .5s var(--so-ease-out); }
+.so-no-plans { text-align: center; color: var(--so-gray); font-size: 15px; padding: 30px 0 4px; }
+
+/* Otra velocidad */
+.so-other { margin-top: 18px; text-align: center; }
+.so-other > button { border: 0; background: none; font-size: 14.5px; font-weight: 600; color: var(--so-text); cursor: pointer; }
+.so-other > button u { color: var(--so-purple); }
+.so-other-box { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .45s var(--so-ease-out); max-width: 420px; margin: 0 auto; text-align: left; }
+.so-other-box > div { overflow: hidden; }
+.so-other.open .so-other-box { grid-template-rows: 1fr; }
+
+/* Tarjetas de datos y domicilio */
+.so-card { background: #fff; border: 1.5px solid #E6E1EC; border-radius: 26px; padding: 28px; }
+.so-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+.so-grid4 { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 0 22px; }
+.so-field { position: relative; margin-bottom: 18px; }
+.so-field input { width: 100%; border: 0; border-bottom: 1.5px solid #CFCAD8; padding: 22px 0 8px; font-size: 15px; font-weight: 500; color: var(--so-text); background: transparent; transition: border-color .3s; border-radius: 0; }
+.so-field input:focus { outline: none; border-color: var(--so-purple); }
+.so-field label { position: absolute; left: 0; top: 20px; font-size: 14.5px; font-weight: 500; color: var(--so-text); pointer-events: none; transition: .25s var(--so-ease-out); }
+.so-field input:focus + label, .so-field input:not(:placeholder-shown) + label { top: 0; font-size: 12px; color: var(--so-purple); }
+.so-field input::placeholder { color: transparent; }
+.so-field input:focus::placeholder { color: #B9B3C6; }
+.so-field.err input { border-color: #D64545; animation: so-shake .4s; }
+.so-msg { display: block; font-size: 12px; color: #D64545; margin-top: 4px; }
+.so-doc { display: flex; align-items: flex-end; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
+.so-doc > span { font-size: 12px; color: var(--so-purple); font-weight: 500; width: 100%; margin-bottom: -12px; }
+.so-doc .so-field { flex: 1; min-width: 160px; margin-bottom: 0; }
+
+/* Mapa (UbicacionMapPicker) */
+.so-map { height: 300px; border-radius: 18px; overflow: hidden; position: relative; z-index: 0; background: var(--so-gray-bg); }
+.so-map-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0 22px; }
+.so-map-tools p { font-size: 13px; color: var(--so-gray); max-width: 460px; }
+.so-map-tools p.ok { color: #0D5D6E; font-weight: 600; }
+.so-map-tools p.bad { color: #D64545; font-weight: 600; }
+.so-geo { font-size: 13.5px; padding: 7px 16px; }
+.so-geo svg { width: 15px; height: 15px; }
+
+/* Enviar */
+.so-send { padding: 30px 0 70px; text-align: center; }
+.so-send .so-btn { width: 100%; max-width: 980px; padding: 15px; font-size: 17px; }
+.so-send p { margin-top: 14px; font-size: 12.5px; color: var(--so-gray); line-height: 1.6; max-width: 640px; margin-left: auto; margin-right: auto; }
+.so-send p a { text-decoration: underline; text-underline-offset: 2px; }
+.so-send p.so-resume { margin: 0 auto 16px; font-size: 14px; }
+.so-resume b { color: var(--so-text); font-weight: 800; }
+.so-send p.so-error { margin: 0 auto 14px; color: #D64545; font-weight: 600; font-size: 14px; }
+
+/* Confirmación */
+.so-done { min-height: 100vh; display: flex; align-items: center; justify-content: center; text-align: center; padding: 40px 20px; background: var(--so-purple-dark); color: #fff; }
+.so-box { max-width: 480px; animation: so-panelIn .6s var(--so-ease-out); }
+.so-ok { width: 70px; height: 70px; border-radius: 50%; background: var(--so-accent); color: var(--so-purple-dark); display: grid; place-items: center; margin: 0 auto 22px; font-size: 34px; font-weight: 800; animation: so-pop .5s var(--so-ease-out); }
+.so-done h2 { font-size: 30px; font-weight: 500; }
+.so-done h2 strong { font-weight: 800; color: var(--so-accent); }
+.so-done p { margin-top: 12px; opacity: .85; line-height: 1.6; }
+.so-sum { margin: 22px 0; background: rgba(255,255,255,.08); border-radius: 18px; padding: 16px 18px; text-align: left; font-size: 14px; display: grid; gap: 6px; }
+.so-sum b { color: var(--so-accent); font-weight: 700; }
+.so-done .so-btn-line { border-color: #fff; color: #fff; }
+.so-done .so-btn-line:hover { background: #fff; color: var(--so-purple-dark); }
+.so-otra-sol { display: block; margin: 18px auto 0; border: 0; background: none; color: #fff; opacity: .7; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.so-otra-sol:hover { opacity: 1; }
+
+.so-footer { text-align: center; font-size: 12.5px; color: var(--so-gray); padding: 0 20px 30px; }
+.so-footer a { color: var(--so-text); font-weight: 600; }
+
+@media (max-width: 720px) {
+  .so-locs { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 440px; margin: 0 auto; }
+  .so-grid2 { grid-template-columns: 1fr; }
+  .so-grid4 { grid-template-columns: 1fr 1fr; }
+  .so-card { padding: 22px 18px; }
+  .so-tabs button { font-size: 12.5px; padding: 8px 9px; }
+  .so-tabs.small button { padding: 7px 14px; }
+  .so-cli-note { white-space: normal; font-size: 14px; }
+  .so-was { text-align: left; }
+  .so-mb b { font-size: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .so-root *, .so-root *::before { animation: none !important; transition: none !important; } }
+`;

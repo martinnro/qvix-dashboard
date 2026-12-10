@@ -3,26 +3,17 @@ import { useEffect, useState } from "react";
 import { MapContainer, TileLayer, Marker, useMap, useMapEvents } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { Crosshair, Loader2 } from "lucide-react";
 
 // Centro por defecto (Catamarca) cuando todavía no se marcó ningún punto — mismo fallback que MapaLeaflet.
 const DEFAULT_CENTER: [number, number] = [-28.5, -65.8];
 
-function pinIcon(color: string) {
-  return L.divIcon({
-    className: "",
-    html: `<div style="
-      width:34px; height:34px;
-      background:${color};
-      border:3px solid #fff;
-      border-radius:50% 50% 50% 0;
-      transform:rotate(-45deg);
-      box-shadow:0 3px 10px rgba(0,0,0,0.4);
-    "></div>`,
-    iconSize: [34, 34],
-    iconAnchor: [17, 34],
-  });
-}
+// Punto violeta con borde celeste, como en el diseño del sitio (solicitud.html de ultranet-web)
+const PIN_ICON = L.divIcon({
+  className: "",
+  html: '<div style="width:22px;height:22px;border-radius:50%;background:#2E1252;border:4px solid #3FE0F5;box-shadow:0 4px 12px rgba(46,18,82,.4)"></div>',
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
+});
 
 function ClickHandler({ onPick }: { onPick: (lat: number, lng: number) => void }) {
   useMapEvents({
@@ -57,26 +48,26 @@ export default function UbicacionMapPicker({
   lat,
   lng,
   onChange,
-  color = "#4f46e5",
   centro = null,
+  error,
 }: {
   lat: number | null;
   lng: number | null;
   onChange: (lat: number, lng: number) => void;
-  color?: string;
   /** Centro por defecto (ej. la localidad de la sucursal elegida) cuando todavía no hay un pin marcado. */
   centro?: [number, number] | null;
+  /** Mensaje de validación del formulario (ej. falta marcar la ubicación). */
+  error?: string;
 }) {
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [flyToken, setFlyToken] = useState(0);
 
   const pos: [number, number] | null = lat !== null && lng !== null ? [lat, lng] : null;
-  const icon = pinIcon(color);
 
   const usarMiUbicacion = () => {
     if (!navigator.geolocation) {
-      setGeoError("Tu navegador no soporta geolocalización");
+      setGeoError("Tu navegador no permite usar la ubicación.");
       return;
     }
     setGeoLoading(true);
@@ -88,17 +79,27 @@ export default function UbicacionMapPicker({
         setGeoLoading(false);
       },
       (err) => {
-        setGeoError(err.code === err.PERMISSION_DENIED ? "Permiso de ubicación denegado" : "No se pudo obtener tu ubicación");
+        setGeoError(err.code === err.PERMISSION_DENIED
+          ? "No diste permiso para usar tu ubicación. Marcá el domicilio tocando el mapa."
+          : "No pudimos obtener tu ubicación. Marcá el domicilio tocando el mapa.");
         setGeoLoading(false);
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
   };
 
+  // Un solo mensaje debajo del mapa: error, búsqueda en curso, punto marcado o la indicación inicial
+  const [mensaje, clase] = error ? [error, "bad"]
+    : geoError ? [geoError, "bad"]
+    : geoLoading ? ["Buscando tu ubicación…", ""]
+    : pos ? ["Domicilio marcado. Podés arrastrar el punto para ajustarlo; completá la calle y el número para ubicarte mejor.", "ok"]
+    : ["Tocá el mapa para marcar el domicilio de instalación, o usá tu ubicación actual.", ""];
+
+  // Las clases so- tienen los estilos de SolicitudPublicaForm, el único lugar donde se usa
   return (
-    <div className="space-y-2">
-      <div className="relative rounded-xl overflow-hidden border border-slate-600" style={{ height: 260 }}>
-        <MapContainer center={pos ?? centro ?? DEFAULT_CENTER} zoom={pos ? 16 : centro ? 13 : 12} style={{ height: "100%", width: "100%" }}>
+    <div>
+      <div className="so-map">
+        <MapContainer center={pos ?? centro ?? DEFAULT_CENTER} zoom={pos ? 16 : centro ? 13 : 12} scrollWheelZoom={false} style={{ height: "100%", width: "100%" }}>
           <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' />
           <ClickHandler onPick={onChange} />
           <FlyTo pos={pos} token={flyToken} />
@@ -106,7 +107,7 @@ export default function UbicacionMapPicker({
           {pos && (
             <Marker
               position={pos}
-              icon={icon}
+              icon={PIN_ICON}
               draggable
               eventHandlers={{
                 dragend: (e) => {
@@ -117,24 +118,15 @@ export default function UbicacionMapPicker({
             />
           )}
         </MapContainer>
+      </div>
 
-        <button
-          type="button"
-          onClick={usarMiUbicacion}
-          disabled={geoLoading}
-          className="absolute bottom-2.5 right-2.5 z-[1000] flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium px-3 py-2 rounded-lg shadow-lg transition-colors disabled:opacity-60"
-        >
-          {geoLoading ? <Loader2 size={14} className="animate-spin" /> : <Crosshair size={14} />}
+      <div className="so-map-tools">
+        <p className={clase}>{mensaje}</p>
+        <button type="button" onClick={usarMiUbicacion} disabled={geoLoading} className="so-btn so-btn-line so-geo">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /><circle cx="12" cy="12" r="8" /></svg>
           Usar mi ubicación
         </button>
       </div>
-
-      <p className="text-xs text-slate-500">
-        {pos
-          ? `Marcado: ${pos[0].toFixed(5)}, ${pos[1].toFixed(5)} — arrastrá el pin o tocá el mapa para ajustar.`
-          : "Tocá el mapa para marcar el domicilio de instalación, o usá tu ubicación actual."}
-      </p>
-      {geoError && <p className="text-xs text-rose-400">{geoError}</p>}
     </div>
   );
 }

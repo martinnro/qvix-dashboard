@@ -136,7 +136,26 @@ export default function EnlacesPage() {
 
         .el-wrap { width: 100%; max-width: 440px; }
         .el-logo { display: block; width: 210px; margin: 0 auto; }
-        .el-lead { text-align: center; margin: 34px 0 18px; font-size: 15px; font-weight: 500; color: #8A8798; }
+        /* Navidad: Ultra con los brazos apoyados sobre el borde de "Suscribirme" */
+        .el-ultra { position: relative; z-index: 2; margin-bottom: -14px; pointer-events: none; }
+        .el-ultra img { display: block; width: min(240px, 58%); height: auto; margin-left: 3%; }
+        .el-globo { position: absolute; left: calc(3% + min(240px, 58%) + 4px); right: 0; top: 24%; width: fit-content;
+          background: #2E1252; color: #fff; border-radius: 18px; padding: 10px 15px 11px; font-size: 15px; font-weight: 800;
+          line-height: 1.25; box-shadow: 0 12px 26px -12px rgba(46,18,82,.5); animation: el-globo 3.2s ease-in-out infinite; }
+        .el-globo small { display: block; margin-top: 2px; color: #3FE0F5; font-size: 13px; font-weight: 600; }
+        .el-globo::before { content: ""; position: absolute; left: -5px; top: 58%; width: 12px; height: 12px;
+          background: #2E1252; transform: rotate(45deg); border-radius: 2px; }
+        @keyframes el-globo { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+
+        /* Navidad: nieve al pie, con el árbol a la izquierda y los regalos a la derecha */
+        .el-escena { position: absolute; left: 0; right: 0; bottom: 0; height: clamp(240px, 36vw, 480px); z-index: -1;
+          overflow: hidden; pointer-events: none; }
+        .el-escena img { position: absolute; height: auto; }
+        .el-nieve { left: 0; bottom: 0; width: 100%; min-width: 760px; }
+        .el-arbol { left: max(2%, calc(50% - 540px)); bottom: clamp(28px, 6vw, 96px); width: clamp(96px, 17vw, 230px); }
+        .el-regalos { right: max(3%, calc(50% - 520px)); bottom: clamp(18px, 3.4vw, 60px); width: clamp(104px, 15vw, 210px); }
+        .el-body { position: relative; padding-bottom: clamp(120px, 14vw, 200px) !important; }
+        .el-lead { text-align: center; margin: 30px 0 4px; font-size: 15px; font-weight: 500; color: #8A8798; }
         .el-lead b { color: #2E1252; font-weight: 700; }
 
         .el-list { list-style: none; display: grid; gap: 12px; }
@@ -194,8 +213,14 @@ export default function EnlacesPage() {
         @media (prefers-reduced-motion: reduce) {
           .el-sr { animation: none; opacity: 1; transform: none; }
           .el-lnk.el-main::before, .el-bg::before, .el-lnk.el-main .el-ic, .el-bubble { animation: none; opacity: 0; }
+          .el-globo { animation: none; }
         }
-        @media (max-width: 400px) { .el-body { padding-top: 40px; } .el-logo { width: 180px; } }
+        @media (max-width: 400px) { .el-body { padding-top: 40px; } .el-logo { width: 180px; }
+          .el-lead { margin-top: 22px; } .el-globo { font-size: 14px; padding: 9px 12px 10px; } .el-globo small { font-size: 12px; } }
+        @media (max-width: 600px) { .el-body { padding-bottom: 170px !important; } }
+        /* En pantallas anchas el árbol y los regalos quedan a los costados de los botones: la escena
+           va fija al pie de la ventana para que se vea sin bajar */
+        @media (min-width: 900px) { .el-escena { position: fixed; } .el-body { padding-bottom: 90px !important; } }
       `}</style>
 
       <div className="el-bg" aria-hidden="true" />
@@ -213,12 +238,26 @@ export default function EnlacesPage() {
           />
         ))}
       </div>
+      <div className="el-escena" aria-hidden="true">
+        {/* eslint-disable @next/next/no-img-element */}
+        <img src="/navidad/nieve.webp" alt="" className="el-nieve" />
+        <img src="/navidad/arbol.webp" alt="" className="el-arbol" />
+        <img src="/navidad/regalos.webp" alt="" className="el-regalos" />
+        {/* eslint-enable @next/next/no-img-element */}
+      </div>
       <main className="el-wrap">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/ultranet-logo-color.svg" alt="Ultranet — Internet a Ultra Velocidad" className="el-logo el-sr" />
         <p className="el-lead el-sr">
           Elegí qué <b>querés hacer</b>
         </p>
+        {/* Navidad: Ultra apoyada sobre "Suscribirme". Sacar después de las fiestas junto con
+            .el-escena y public/navidad/ */}
+        <div className="el-ultra el-sr">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/navidad/ultra.webp" alt="Ultra, la asistente de Ultranet, con gorro de Papá Noel" width={280} height={240} />
+          <p className="el-globo">¡Felices fiestas!<small>¿En qué te ayudo?</small></p>
+        </div>
         <ul className="el-list">
           {ENLACES.map((e, i) => (
             <li key={e.label} className={`el-sr el-d${i}`}>

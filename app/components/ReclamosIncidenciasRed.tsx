@@ -343,10 +343,13 @@ export default function ReclamosIncidenciasRed({
      DASHBOARD DE SUCURSAL
   ──────────────────────────────────────────────────────────── */
   if (sucursalView !== null) {
+    // Si solo tiene acceso a una sucursal, "volver" no debe exponer el resumen general
+    // (desde ahí se puede navegar al dashboard de otras sucursales) — cierra directamente.
+    const soloUnaSucursal = sucursalesDisponibles.length === 1;
     return (
       <ReclamosSucursalDashboard
         codSucursal={sucursalView}
-        onBack={() => setSucursalView(null)}
+        onBack={soloUnaSucursal ? onClose : () => setSucursalView(null)}
         onClose={onClose}
       />
     );

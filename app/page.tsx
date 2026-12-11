@@ -99,6 +99,7 @@ function Home() {
       if (!d) return;
       setSessionUser(d);
       if (d.vistaInicial === "solicitudes") setShowSolicitudes(true);
+      if (d.vistaInicial === "reclamos") setShowReclamos(true);
     }).catch(() => {});
   }, []);
 

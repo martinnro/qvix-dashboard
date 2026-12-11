@@ -89,6 +89,16 @@ html:not(.light) ::-webkit-scrollbar-thumb:hover { background: #64748b; }
 html.light { scrollbar-color: #cbd5e1 #f1f5f9; scrollbar-width: thin; }
 html:not(.light) { scrollbar-color: #475569 #1e293b; scrollbar-width: thin; }
 
+/* Scrollbar discreta para paneles internos (sin flechas, track transparente) */
+.scroll-subtle::-webkit-scrollbar { width: 6px; }
+.scroll-subtle::-webkit-scrollbar-button { display: none; }
+.scroll-subtle::-webkit-scrollbar-track { background: transparent; }
+.scroll-subtle::-webkit-scrollbar-thumb { background: #475569; border-radius: 9999px; }
+.scroll-subtle::-webkit-scrollbar-thumb:hover { background: #64748b; }
+.scroll-subtle { scrollbar-width: thin; scrollbar-color: #475569 transparent; }
+html.light .scroll-subtle::-webkit-scrollbar-thumb { background: #cbd5e1; }
+html.light .scroll-subtle { scrollbar-color: #cbd5e1 transparent; }
+
 /* ══════════════════════════════════════════
    DARK MODE — diff badge overrides
    ══════════════════════════════════════════ */

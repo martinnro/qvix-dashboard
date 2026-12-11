@@ -5,7 +5,9 @@ import {
   Clock, Users, Network, CheckCircle2,
   RefreshCw, Maximize2, Minimize2, TrendingUp, TrendingDown,
   Bell, Bot,
+  WifiOff, Signal, Router, Tv, Search, Gauge, Cable, Zap, ArrowDownToLine, HelpCircle,
 } from "lucide-react";
+import type { ComponentType, CSSProperties } from "react";
 
 const SUCURSALES: Record<number, string> = {
   1: "Chumbicha", 4: "Valle Viejo",
@@ -66,11 +68,35 @@ const COLORES_PROBLEMA = [
   "#f43f5e","#f97316","#eab308","#6366f1","#10b981","#06b6d4","#a855f7","#ec4899","#64748b",
 ];
 
+function normalizar(s: string) {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+function iconoProblema(nombre: string): ComponentType<{ size?: number; className?: string; style?: CSSProperties }> {
+  const n = normalizar(nombre);
+  if (n.includes("sin servicio")) return WifiOff;
+  if (n.includes("senal")) return Signal;
+  if (n.includes("modem")) return Router;
+  if (n.includes("deco") || n.includes("tv")) return Tv;
+  if (n.includes("verificar")) return Search;
+  if (n.includes("lenta") || n.includes("navegacion")) return Gauge;
+  if (n.includes("suelo") || n.includes("cable")) return Cable;
+  if (n.includes("fuente") || n.includes("ont")) return Zap;
+  if (n.includes("bajada")) return ArrowDownToLine;
+  return HelpCircle;
+}
+
 function HBar({ label, n, max, color = "#6366f1" }: { label: string; n: number; max: number; color?: string }) {
+  const Icon = iconoProblema(label);
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm text-slate-200 truncate">{label}</span>
+        <span className="flex items-center gap-2 text-sm text-slate-200 truncate">
+          <span className="flex items-center justify-center w-6 h-6 rounded-md flex-shrink-0" style={{ backgroundColor: `${color}26` }}>
+            <Icon size={13} style={{ color }} />
+          </span>
+          <span className="truncate">{label}</span>
+        </span>
         <span className="text-sm font-bold flex-shrink-0" style={{ color }}>{n}</span>
       </div>
       <div className="w-full h-3 bg-slate-700/60 rounded-full overflow-hidden">
@@ -342,7 +368,7 @@ function TVMode({
             )}
 
             <div className="grid grid-cols-2 gap-4 flex-1 min-h-0">
-              <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5 overflow-y-auto">
+              <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5 overflow-y-auto scroll-subtle">
                 <h3 className="text-base font-semibold text-slate-200 mb-4">Tipos de reclamo</h3>
                 <div className="space-y-4">
                   {porProblema.map((p, i) => (
@@ -350,7 +376,7 @@ function TVMode({
                   ))}
                 </div>
               </div>
-              <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5 overflow-y-auto">
+              <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5 overflow-y-auto scroll-subtle">
                 <h3 className="text-base font-semibold text-slate-200 mb-3 flex items-center gap-2">
                   <Users size={16} className="text-cyan-400" /> Reclamos por cuadrilla
                 </h3>

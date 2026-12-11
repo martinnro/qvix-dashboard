@@ -351,6 +351,7 @@ export default function ReclamosIncidenciasRed({
         codSucursal={sucursalView}
         onBack={soloUnaSucursal ? onClose : () => setSucursalView(null)}
         onClose={onClose}
+        mostrarVolver={!soloUnaSucursal}
       />
     );
   }

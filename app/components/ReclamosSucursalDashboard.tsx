@@ -348,10 +348,12 @@ export default function ReclamosSucursalDashboard({
   codSucursal,
   onBack,
   onClose,
+  mostrarVolver = true,
 }: {
   codSucursal: number;
   onBack: () => void;
   onClose: () => void;
+  mostrarVolver?: boolean;
 }) {
   const [rows, setRows]           = useState<Row[]>([]);
   const [loading, setLoading]     = useState(true);
@@ -503,9 +505,15 @@ export default function ReclamosSucursalDashboard({
     return (
       <div className="min-h-screen bg-slate-900 text-white">
         <div className="max-w-screen-xl mx-auto px-6 py-8">
-          <button onClick={onBack} className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-500 px-4 py-2 rounded-lg text-sm font-semibold transition-colors mb-4">
-            <ChevronLeft size={16} /> Volver al resumen
-          </button>
+          {mostrarVolver ? (
+            <button onClick={onBack} className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-500 px-4 py-2 rounded-lg text-sm font-semibold transition-colors mb-4">
+              <ChevronLeft size={16} /> Volver al resumen
+            </button>
+          ) : (
+            <button onClick={onClose} className="flex items-center gap-1.5 text-slate-400 hover:text-slate-200 border border-slate-700 hover:border-slate-500 px-4 py-2 rounded-lg text-sm transition-colors mb-4">
+              <X size={16} /> Cerrar
+            </button>
+          )}
           <div className="flex items-center gap-2 text-red-400 text-sm bg-red-950/30 border border-red-800 rounded-lg px-4 py-3">
             <AlertCircle size={16} /> {error}
           </div>
@@ -521,9 +529,11 @@ export default function ReclamosSucursalDashboard({
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <button onClick={onBack} className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-500 px-4 py-2 rounded-lg text-sm font-semibold transition-colors">
-              <ChevronLeft size={16} /> Volver al resumen
-            </button>
+            {mostrarVolver && (
+              <button onClick={onBack} className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-500 px-4 py-2 rounded-lg text-sm font-semibold transition-colors">
+                <ChevronLeft size={16} /> Volver al resumen
+              </button>
+            )}
             <div>
               <h2 className="text-xl font-bold text-slate-100">Sucursal {nombre}</h2>
               {lastUpdate && (

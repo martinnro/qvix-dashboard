@@ -320,15 +320,17 @@ function Home() {
                         <span className="w-2 h-2 rounded-full flex-shrink-0 bg-rose-500" />
                         Reclamos
                       </button>
-                      <button
-                        onClick={() => setShowReclamosSubmenu((v) => !v)}
-                        className="px-2.5 py-2 text-slate-500 hover:text-slate-300 hover:bg-slate-700/60 transition-colors"
-                        title="Sub-ítems"
-                      >
-                        <ChevronDown size={13} className={`transition-transform ${showReclamosSubmenu ? "rotate-180" : ""}`} />
-                      </button>
+                      {puedeVer("cambio_drop") && (
+                        <button
+                          onClick={() => setShowReclamosSubmenu((v) => !v)}
+                          className="px-2.5 py-2 text-slate-500 hover:text-slate-300 hover:bg-slate-700/60 transition-colors"
+                          title="Sub-ítems"
+                        >
+                          <ChevronDown size={13} className={`transition-transform ${showReclamosSubmenu ? "rotate-180" : ""}`} />
+                        </button>
+                      )}
                     </div>
-                    {showReclamosSubmenu && (
+                    {puedeVer("cambio_drop") && showReclamosSubmenu && (
                       <button
                         onClick={() => { goHome(); setShowCambioDrop(true); setShowReportesMenu(false); setShowReclamosSubmenu(false); }}
                         className={`${menuItem} pl-9 text-xs`}

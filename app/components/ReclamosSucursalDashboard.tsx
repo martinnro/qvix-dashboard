@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   ChevronLeft, Loader2, AlertCircle, X,
-  Clock, Users, Wifi, AlertTriangle, CheckCircle2,
+  Clock, Users, Network, CheckCircle2,
   RefreshCw, Maximize2, Minimize2, TrendingUp, TrendingDown,
   Bell, Bot,
 } from "lucide-react";
@@ -151,11 +151,22 @@ function TVMode({
   lastUpdate: Date | null;
 }) {
   const now = useNow();
+  const [listado, setListado] = useState<ListadoFiltro | null>(null);
+  const [napExpanded, setNapExpanded] = useState(false);
   const total     = rows.length;
   const asignados = rows.filter((r) => r.estado_incidencia === 2).length;
   const pendientes= rows.filter((r) => r.estado_incidencia === 1).length;
   const urgentes  = rows.filter((r) => r.dias >= 7).length;
   const viaBot    = rows.filter((r) => esBot(r.atencion)).length;
+
+  const listadoRows = useMemo(() => {
+    if (listado === "asignados") return rows.filter((r) => r.estado_incidencia === 2);
+    if (listado === "pendientes") return rows.filter((r) => r.estado_incidencia === 1);
+    if (listado === "urgentes") return rows.filter((r) => r.dias >= 7);
+    if (listado === "bot") return rows.filter((r) => esBot(r.atencion));
+    if (listado === "total") return rows;
+    return [];
+  }, [rows, listado]);
 
   const porProblema = useMemo(() => {
     const map = new Map<string, number>();
@@ -170,8 +181,6 @@ function TVMode({
     return [...map.entries()].map(([n, c]) => ({ nombre: n, cantidad: c })).sort((a, b) => b.cantidad - a.cantidad);
   }, [rows]);
 
-  const urgentesRows = useMemo(() => rows.filter((r) => r.dias >= 7).sort((a, b) => b.dias - a.dias), [rows]);
-
   const porNap = useMemo(() => {
     const map = new Map<string, number>();
     for (const r of rows) {
@@ -179,7 +188,7 @@ function TVMode({
       if (!r.problema?.toLowerCase().includes("sin servicio")) continue;
       map.set(r.nap, (map.get(r.nap) ?? 0) + 1);
     }
-    return [...map.entries()].filter(([, c]) => c >= 2).map(([nap, cantidad]) => ({ nap, cantidad })).sort((a, b) => b.cantidad - a.cantidad);
+    return [...map.entries()].map(([nap, cantidad]) => ({ nap, cantidad })).sort((a, b) => b.cantidad - a.cantidad);
   }, [rows]);
 
 
@@ -211,24 +220,6 @@ function TVMode({
       </div>
 
       <div className="flex-1 px-8 py-6 flex flex-col gap-5 overflow-hidden">
-        {urgentes > 0 && (
-          <div className="bg-red-950/60 border border-red-700 rounded-2xl px-5 py-3 flex-shrink-0">
-            <p className="text-base font-bold text-red-300 flex items-center gap-2 mb-2">
-              <AlertTriangle size={18} />
-              {urgentes} reclamo{urgentes > 1 ? "s" : ""} con 7+ días sin resolver
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {urgentesRows.map((r, i) => (
-                <span key={i} className="flex items-center gap-1.5 bg-red-900/40 border border-red-800/40 rounded-lg px-2.5 py-1 text-xs">
-                  <span className="font-mono font-semibold text-slate-200">{r.conexion}</span>
-                  <span className="text-slate-500 max-w-[150px] truncate">{r.problema ?? "—"}</span>
-                  {diasBadge(r.dias, true)}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
         {total === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-4">
             <CheckCircle2 size={72} className="text-emerald-500 opacity-40" />
@@ -239,19 +230,86 @@ function TVMode({
           <div className="flex-1 flex flex-col gap-5 min-h-0">
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 flex-shrink-0">
               {[
-                { label: "Total activos", value: total, color: "text-slate-100",   labelColor: "text-slate-500" },
-                { label: "Asignados", value: asignados, color: "text-emerald-400", labelColor: "text-emerald-600", sub: `${pct(asignados, total)}%` },
-                { label: "Pendientes", value: pendientes, color: pendientes > 0 ? "text-amber-400" : "text-slate-500", labelColor: "text-amber-600" },
-                { label: "Urgentes +7d", value: urgentes, color: urgentes > 0 ? "text-red-400" : "text-slate-500", labelColor: urgentes > 0 ? "text-red-500" : "text-slate-500", alert: urgentes > 0 },
-                { label: "Vía Bot", value: viaBot, color: "text-sky-400", labelColor: "text-sky-600", sub: `${pct(viaBot, total)}%` },
+                { key: "total" as const, label: "Total activos", value: total, color: "text-slate-100",   labelColor: "text-slate-500" },
+                { key: "asignados" as const, label: "Asignados", value: asignados, color: "text-emerald-400", labelColor: "text-emerald-600", sub: `${pct(asignados, total)}%` },
+                { key: "pendientes" as const, label: "Pendientes", value: pendientes, color: pendientes > 0 ? "text-amber-400" : "text-slate-500", labelColor: "text-amber-600" },
+                { key: "urgentes" as const, label: "Urgentes +7d", value: urgentes, color: urgentes > 0 ? "text-red-400" : "text-slate-500", labelColor: urgentes > 0 ? "text-red-500" : "text-slate-500", alert: urgentes > 0 },
+                { key: "bot" as const, label: "Vía Bot", value: viaBot, color: "text-sky-400", labelColor: "text-sky-600", sub: `${pct(viaBot, total)}%` },
               ].map((k) => (
-                <div key={k.label} className={`rounded-2xl p-5 text-center border ${k.alert && k.value > 0 ? "bg-red-950/30 border-red-700/40" : "bg-slate-800 border-slate-700"}`}>
+                <button
+                  key={k.label}
+                  onClick={() => setListado(listado === k.key ? null : k.key)}
+                  className={`rounded-2xl p-5 text-center border transition-colors ${
+                    listado === k.key
+                      ? "border-indigo-500 bg-indigo-950/30"
+                      : k.alert && k.value > 0 ? "bg-red-950/30 border-red-700/40 hover:border-red-500" : "bg-slate-800 border-slate-700 hover:border-slate-500"
+                  }`}
+                >
                   <p className={`text-xs uppercase tracking-widest mb-2 ${k.labelColor}`}>{k.label}</p>
                   <p className={`text-7xl font-black ${k.color}`}>{k.value}</p>
                   {k.sub && <p className="text-xs text-slate-600 mt-2">{k.sub}</p>}
-                </div>
+                </button>
               ))}
             </div>
+
+            {listado && (
+              <div className="bg-slate-800 border border-indigo-700/50 rounded-2xl p-5 flex-shrink-0">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-semibold text-slate-200">
+                    {LISTADO_LABEL[listado]} <span className="text-slate-500 font-normal">({listadoRows.length})</span>
+                  </h3>
+                  <button onClick={() => setListado(null)} className="text-slate-500 hover:text-slate-300 transition-colors">
+                    <X size={16} />
+                  </button>
+                </div>
+                <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-slate-400 uppercase tracking-wider border-b border-slate-700">
+                        <th className="text-left py-2 px-3">Conexión</th>
+                        <th className="text-left py-2 px-3">NAP</th>
+                        <th className="text-left py-2 px-3">Problema</th>
+                        <th className="text-left py-2 px-3">Cuadrilla</th>
+                        <th className="text-left py-2 px-3">Estado</th>
+                        <th className="text-left py-2 px-3">Origen</th>
+                        <th className="text-left py-2 px-3">Fecha</th>
+                        <th className="text-right py-2 px-3">Días</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {listadoRows.slice(0, 200).map((r, i) => (
+                        <tr key={i} className="border-b border-slate-800 hover:bg-slate-700/30 transition-colors">
+                          <td className="py-2 px-3 font-mono text-slate-200">{r.conexion}</td>
+                          <td className="py-2 px-3 font-mono text-slate-300">{r.nap || "—"}</td>
+                          <td className="py-2 px-3 text-slate-300 max-w-[160px] truncate">{r.problema ?? "—"}</td>
+                          <td className="py-2 px-3 text-slate-400">{r.cuadrilla ?? "—"}</td>
+                          <td className="py-2 px-3">
+                            <span className={`px-2 py-0.5 rounded-full ${r.estado_incidencia === 1 ? "bg-amber-500/20 text-amber-400" : "bg-emerald-500/20 text-emerald-400"}`}>
+                              {r.estado_incidencia === 1 ? "Pendiente" : "Asignado"}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3">
+                            {esBot(r.atencion) ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400">
+                                <Bot size={11} /> Bot
+                              </span>
+                            ) : (
+                              <span className="text-slate-600">Manual</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-slate-400">{r.fecha}</td>
+                          <td className="py-2 px-3 text-right">{diasBadge(r.dias)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {listadoRows.length === 0 && <p className="text-slate-500 text-sm text-center py-6">Sin reclamos en esta categoría</p>}
+                  {listadoRows.length > 200 && (
+                    <p className="text-xs text-slate-500 mt-3 text-center">Mostrando 200 de {listadoRows.length}</p>
+                  )}
+                </div>
+              </div>
+            )}
 
             {semana && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-shrink-0">
@@ -320,22 +378,33 @@ function TVMode({
               </div>
             </div>
 
-            {porNap.length > 0 && (
-              <div className="bg-slate-800 border border-slate-700 rounded-2xl px-5 py-3 flex-shrink-0">
-                <p className="text-sm font-semibold text-slate-300 mb-2 flex items-center gap-2">
-                  <Wifi size={14} className="text-indigo-400" />
-                  {porNap.length} NAP{porNap.length > 1 ? "s" : ""} con 2+ Sin Servicio
-                </p>
-                <div className="flex flex-wrap gap-3">
-                  {porNap.map((n) => (
-                    <span key={n.nap} className="flex items-center gap-2 px-3 py-1 bg-indigo-900/30 border border-indigo-800/40 rounded-lg text-sm">
-                      <span className="font-mono text-slate-300">{n.nap}</span>
-                      <span className="font-bold text-indigo-400">{n.cantidad}</span>
-                    </span>
-                  ))}
+            <div className="bg-slate-800 border border-slate-700 rounded-2xl px-5 py-3 flex-shrink-0">
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                    <Network size={14} className="text-indigo-400" />
+                    NAPs con reclamos sin servicio
+                  </p>
+                  <span className="text-2xl font-black text-red-400">{porNap.length}</span>
                 </div>
+                {porNap.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {(napExpanded ? porNap : porNap.slice(0, 5)).map((n) => (
+                      <span key={n.nap} className="flex items-center justify-between gap-3 min-w-[110px] px-3 py-2 bg-slate-900/60 border border-slate-700 rounded-xl text-sm">
+                        <span className="font-mono text-slate-300">{n.nap}</span>
+                        <span className="font-bold text-red-400">{n.cantidad}</span>
+                      </span>
+                    ))}
+                    {porNap.length > 5 && (
+                      <button onClick={() => setNapExpanded((v) => !v)}
+                        className="flex items-center px-3 py-2 bg-slate-900/40 border border-slate-800 hover:border-slate-600 rounded-xl text-sm text-slate-500 hover:text-slate-300 transition-colors">
+                        {napExpanded ? "Ver menos" : `+${porNap.length - 5} NAPs`}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-slate-600 text-sm">Ningún NAP con reclamos de Sin Servicio</p>
+                )}
               </div>
-            )}
           </div>
         )}
       </div>
@@ -366,6 +435,7 @@ export default function ReclamosSucursalDashboard({
   const [nuevos, setNuevos]       = useState<string[]>([]);
   const [prevCounts, setPrevCounts] = useState<Counts | null>(null);
   const [listado, setListado] = useState<ListadoFiltro | null>(null);
+  const [napExpanded, setNapExpanded] = useState(false);
   const currentCountsRef          = useRef<Counts | null>(null);
   const prevIdsRef                = useRef<Set<string>>(new Set());
 
@@ -462,9 +532,6 @@ export default function ReclamosSucursalDashboard({
     currentCountsRef.current = next;
   }, [total, asignados, pendientes, urgentes, viaBot]);
 
-  const sinCuadrilla = useMemo(() => rows.filter((r) => !r.cuadrilla && r.estado_incidencia === 1), [rows]);
-  const urgentesRows = useMemo(() => rows.filter((r) => r.dias >= 7).sort((a, b) => b.dias - a.dias), [rows]);
-
   const porNap = useMemo(() => {
     const map = new Map<string, number>();
     for (const r of rows) {
@@ -472,7 +539,7 @@ export default function ReclamosSucursalDashboard({
       if (!r.problema?.toLowerCase().includes("sin servicio")) continue;
       map.set(r.nap, (map.get(r.nap) ?? 0) + 1);
     }
-    return [...map.entries()].filter(([, c]) => c >= 2).map(([nap, cantidad]) => ({ nap, cantidad })).sort((a, b) => b.cantidad - a.cantidad);
+    return [...map.entries()].map(([nap, cantidad]) => ({ nap, cantidad })).sort((a, b) => b.cantidad - a.cantidad);
   }, [rows]);
 
   const demora = useMemo(() => {
@@ -567,54 +634,6 @@ export default function ReclamosSucursalDashboard({
             <button onClick={() => setNuevos([])} className="ml-auto text-amber-600 hover:text-amber-400">
               <X size={14} />
             </button>
-          </div>
-        )}
-
-        {/* Alerta urgente */}
-        {urgentes > 0 && (
-          <div className="bg-red-950/60 border border-red-700 rounded-2xl p-4">
-            <p className="text-sm font-bold text-red-300 mb-3 flex items-center gap-2">
-              <AlertTriangle size={16} />
-              {urgentes} reclamo{urgentes > 1 ? "s" : ""} con 7 o más días sin resolver
-            </p>
-            {urgentes <= 3 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-red-400/50 uppercase text-xs tracking-wider border-b border-red-900/50">
-                      <th className="text-left py-1.5 px-3">Conexión</th>
-                      <th className="text-left py-1.5 px-3">Problema</th>
-                      <th className="text-left py-1.5 px-3">Cuadrilla</th>
-                      <th className="text-left py-1.5 px-3">NAP</th>
-                      <th className="text-left py-1.5 px-3">Desde</th>
-                      <th className="text-right py-1.5 px-3">Días</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {urgentesRows.map((r, i) => (
-                      <tr key={i} className="border-b border-red-900/20 last:border-0">
-                        <td className="py-2 px-3 font-mono text-slate-200">{r.conexion}</td>
-                        <td className="py-2 px-3 text-slate-300 max-w-[200px] truncate">{r.problema ?? "—"}</td>
-                        <td className="py-2 px-3 text-slate-400">{r.cuadrilla ?? <span className="text-amber-400">Sin asignar</span>}</td>
-                        <td className="py-2 px-3 font-mono text-slate-400">{r.nap || "—"}</td>
-                        <td className="py-2 px-3 text-slate-400">{r.fecha}</td>
-                        <td className="py-2 px-3 text-right">{diasBadge(r.dias)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {urgentesRows.map((r, i) => (
-                  <span key={i} className="flex items-center gap-1.5 bg-red-900/40 border border-red-800/40 rounded-lg px-2.5 py-1.5 text-xs">
-                    <span className="font-mono font-semibold text-slate-200">{r.conexion}</span>
-                    <span className="text-slate-400 max-w-[160px] truncate">{r.problema ?? "—"}</span>
-                    {diasBadge(r.dias)}
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
         )}
 
@@ -799,25 +818,6 @@ export default function ReclamosSucursalDashboard({
               </div>
             </div>
 
-            {/* Pendientes sin cuadrilla */}
-            {sinCuadrilla.length > 0 && (
-              <div className="bg-amber-950/30 border border-amber-700/50 rounded-2xl p-4">
-                <p className="text-sm font-semibold text-amber-300 mb-3 flex items-center gap-2">
-                  <Clock size={14} />
-                  {sinCuadrilla.length} reclamo{sinCuadrilla.length > 1 ? "s" : ""} pendiente{sinCuadrilla.length > 1 ? "s" : ""} sin cuadrilla asignada
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {sinCuadrilla.map((r, i) => (
-                    <div key={i} className="flex items-center gap-2 px-3 py-1.5 bg-amber-900/30 border border-amber-800/40 rounded-lg">
-                      <span className="font-mono text-sm text-slate-300">{r.conexion}</span>
-                      <span className="text-xs text-slate-500 max-w-[140px] truncate">{r.problema ?? "Sin clasificar"}</span>
-                      {diasBadge(r.dias)}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             {/* Demora de asignación */}
             {demora && (
               <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5">
@@ -847,23 +847,32 @@ export default function ReclamosSucursalDashboard({
             )}
 
             {/* NAP sin servicio */}
-            {porNap.length > 0 && (
-              <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5">
-                <h3 className="text-sm font-semibold text-slate-200 mb-1 flex items-center gap-2">
-                  <Wifi size={15} className="text-indigo-400" /> Sin Servicio por NAP
-                </h3>
-                <p className="text-xs mb-4">
-                  <span className="text-amber-400 font-semibold">{porNap.length} NAP{porNap.length > 1 ? "s" : ""}</span>
-                  <span className="text-slate-500"> con 2 o más reclamos activos</span>
-                </p>
-                <div className="space-y-4">
-                  {porNap.map((n, i) => (
-                    <HBar key={n.nap} label={n.nap} n={n.cantidad} max={porNap[0].cantidad}
-                      color={i < 3 ? "#f43f5e" : "#6366f1"} />
-                  ))}
+            <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
+                    <Network size={15} className="text-indigo-400" /> NAPs con reclamos sin servicio
+                  </h3>
+                  <span className="text-2xl font-black text-red-400">{porNap.length}</span>
                 </div>
+                {porNap.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {(napExpanded ? porNap : porNap.slice(0, 5)).map((n) => (
+                      <span key={n.nap} className="flex items-center justify-between gap-3 min-w-[110px] px-3 py-2 bg-slate-900/60 border border-slate-700 rounded-xl text-sm">
+                        <span className="font-mono text-slate-300">{n.nap}</span>
+                        <span className="font-bold text-red-400">{n.cantidad}</span>
+                      </span>
+                    ))}
+                    {porNap.length > 5 && (
+                      <button onClick={() => setNapExpanded((v) => !v)}
+                        className="flex items-center px-3 py-2 bg-slate-900/40 border border-slate-800 hover:border-slate-600 rounded-xl text-sm text-slate-500 hover:text-slate-300 transition-colors">
+                        {napExpanded ? "Ver menos" : `+${porNap.length - 5} NAPs`}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-slate-500 text-sm">Ningún NAP con reclamos de Sin Servicio</p>
+                )}
               </div>
-            )}
         </>
       </div>
     </div>

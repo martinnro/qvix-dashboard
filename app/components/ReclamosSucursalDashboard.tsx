@@ -4,7 +4,7 @@ import {
   ChevronLeft, Loader2, AlertCircle, X,
   Clock, Users, Wifi, AlertTriangle, CheckCircle2,
   RefreshCw, Maximize2, Minimize2, TrendingUp, TrendingDown,
-  Bell,
+  Bell, Bot,
 } from "lucide-react";
 
 const SUCURSALES: Record<number, string> = {
@@ -22,6 +22,11 @@ interface Row {
   dias_hasta_asignacion: number | null;
   problema: string | null;
   cuadrilla: string | null;
+  atencion: string | null;
+}
+
+function esBot(atencion: string | null) {
+  return atencion?.toUpperCase() === "WHATSAPP";
 }
 
 interface SemanaData {
@@ -34,7 +39,17 @@ interface SemanaData {
   cuadrillaPromedios: Record<string, number>;
 }
 
-interface Counts { total: number; asignados: number; pendientes: number; urgentes: number }
+interface Counts { total: number; asignados: number; pendientes: number; urgentes: number; viaBot: number }
+
+type ListadoFiltro = "total" | "asignados" | "pendientes" | "urgentes" | "bot";
+
+const LISTADO_LABEL: Record<ListadoFiltro, string> = {
+  total: "Total activos",
+  asignados: "Asignados",
+  pendientes: "Pendientes",
+  urgentes: "Urgentes (+7 días)",
+  bot: "Vía Bot (WhatsApp)",
+};
 
 function pct(n: number, total: number) {
   return total === 0 ? 0 : Math.round((n / total) * 100);
@@ -140,6 +155,7 @@ function TVMode({
   const asignados = rows.filter((r) => r.estado_incidencia === 2).length;
   const pendientes= rows.filter((r) => r.estado_incidencia === 1).length;
   const urgentes  = rows.filter((r) => r.dias >= 7).length;
+  const viaBot    = rows.filter((r) => esBot(r.atencion)).length;
 
   const porProblema = useMemo(() => {
     const map = new Map<string, number>();
@@ -221,12 +237,13 @@ function TVMode({
           </div>
         ) : (
           <div className="flex-1 flex flex-col gap-5 min-h-0">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-shrink-0">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 flex-shrink-0">
               {[
                 { label: "Total activos", value: total, color: "text-slate-100",   labelColor: "text-slate-500" },
                 { label: "Asignados", value: asignados, color: "text-emerald-400", labelColor: "text-emerald-600", sub: `${pct(asignados, total)}%` },
                 { label: "Pendientes", value: pendientes, color: pendientes > 0 ? "text-amber-400" : "text-slate-500", labelColor: "text-amber-600" },
                 { label: "Urgentes +7d", value: urgentes, color: urgentes > 0 ? "text-red-400" : "text-slate-500", labelColor: urgentes > 0 ? "text-red-500" : "text-slate-500", alert: urgentes > 0 },
+                { label: "Vía Bot", value: viaBot, color: "text-sky-400", labelColor: "text-sky-600", sub: `${pct(viaBot, total)}%` },
               ].map((k) => (
                 <div key={k.label} className={`rounded-2xl p-5 text-center border ${k.alert && k.value > 0 ? "bg-red-950/30 border-red-700/40" : "bg-slate-800 border-slate-700"}`}>
                   <p className={`text-xs uppercase tracking-widest mb-2 ${k.labelColor}`}>{k.label}</p>
@@ -346,6 +363,7 @@ export default function ReclamosSucursalDashboard({
   const [semanaLoading, setSemanaLoading] = useState(true);
   const [nuevos, setNuevos]       = useState<string[]>([]);
   const [prevCounts, setPrevCounts] = useState<Counts | null>(null);
+  const [listado, setListado] = useState<ListadoFiltro | null>(null);
   const currentCountsRef          = useRef<Counts | null>(null);
   const prevIdsRef                = useRef<Set<string>>(new Set());
 
@@ -397,6 +415,7 @@ export default function ReclamosSucursalDashboard({
   const asignados  = useMemo(() => rows.filter((r) => r.estado_incidencia === 2).length, [rows]);
   const pendientes = useMemo(() => rows.filter((r) => r.estado_incidencia === 1).length, [rows]);
   const urgentes   = useMemo(() => rows.filter((r) => r.dias >= 7).length, [rows]);
+  const viaBot     = useMemo(() => rows.filter((r) => esBot(r.atencion)).length, [rows]);
 
   const porProblema = useMemo(() => {
     const map = new Map<string, number>();
@@ -425,12 +444,21 @@ export default function ReclamosSucursalDashboard({
 
   const masAntiguo = useMemo(() => (rows.length > 0 ? Math.max(...rows.map((r) => r.dias)) : 0), [rows]);
 
+  const listadoRows = useMemo(() => {
+    if (listado === "asignados") return rows.filter((r) => r.estado_incidencia === 2);
+    if (listado === "pendientes") return rows.filter((r) => r.estado_incidencia === 1);
+    if (listado === "urgentes") return rows.filter((r) => r.dias >= 7);
+    if (listado === "bot") return rows.filter((r) => esBot(r.atencion));
+    if (listado === "total") return rows;
+    return [];
+  }, [rows, listado]);
+
   // Actualizar prev/current counts DESPUÉS del render para que el delta muestre la diferencia real
   useEffect(() => {
-    const next: Counts = { total, asignados, pendientes, urgentes };
+    const next: Counts = { total, asignados, pendientes, urgentes, viaBot };
     setPrevCounts(currentCountsRef.current);
     currentCountsRef.current = next;
-  }, [total, asignados, pendientes, urgentes]);
+  }, [total, asignados, pendientes, urgentes, viaBot]);
 
   const sinCuadrilla = useMemo(() => rows.filter((r) => !r.cuadrilla && r.estado_incidencia === 1), [rows]);
   const urgentesRows = useMemo(() => rows.filter((r) => r.dias >= 7).sort((a, b) => b.dias - a.dias), [rows]);
@@ -592,23 +620,92 @@ export default function ReclamosSucursalDashboard({
 
         <>
           {/* KPIs con deltas */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {[
-                { label: "Total activos",  value: total,      color: "text-slate-100",   labelColor: "text-slate-400",   prevVal: prev?.total,      inverse: true },
-                { label: "Asignados",      value: asignados,  color: "text-emerald-400", labelColor: "text-emerald-600", prevVal: prev?.asignados,  inverse: false, sub: `${pct(asignados, total)}% del total` },
-                { label: "Pendientes",     value: pendientes, color: pendientes > 0 ? "text-amber-400" : "text-slate-500", labelColor: "text-amber-600", prevVal: prev?.pendientes, inverse: true },
-                { label: "Urgentes +7d",   value: urgentes,   color: urgentes > 0 ? "text-red-400" : "text-slate-500", labelColor: urgentes > 0 ? "text-red-500" : "text-slate-500", prevVal: prev?.urgentes, inverse: true, alert: urgentes > 0 },
+                { key: "total" as const,      label: "Total activos",  value: total,      color: "text-slate-100",   labelColor: "text-slate-400",   prevVal: prev?.total,      inverse: true },
+                { key: "asignados" as const,  label: "Asignados",      value: asignados,  color: "text-emerald-400", labelColor: "text-emerald-600", prevVal: prev?.asignados,  inverse: false, sub: `${pct(asignados, total)}% del total` },
+                { key: "pendientes" as const, label: "Pendientes",     value: pendientes, color: pendientes > 0 ? "text-amber-400" : "text-slate-500", labelColor: "text-amber-600", prevVal: prev?.pendientes, inverse: true },
+                { key: "urgentes" as const,   label: "Urgentes +7d",   value: urgentes,   color: urgentes > 0 ? "text-red-400" : "text-slate-500", labelColor: urgentes > 0 ? "text-red-500" : "text-slate-500", prevVal: prev?.urgentes, inverse: true, alert: urgentes > 0 },
+                { key: "bot" as const,        label: "Vía Bot",        value: viaBot,     color: "text-sky-400",     labelColor: "text-sky-600",     prevVal: prev?.viaBot,     inverse: false, sub: `${pct(viaBot, total)}% del total` },
               ].map((k) => (
-                <div key={k.label} className={`rounded-2xl p-5 text-center border ${k.alert && k.value > 0 ? "bg-red-950/30 border-red-700/40" : "bg-slate-800 border-slate-700"}`}>
+                <button
+                  key={k.label}
+                  onClick={() => setListado(listado === k.key ? null : k.key)}
+                  className={`rounded-2xl p-5 text-center border transition-colors ${
+                    listado === k.key
+                      ? "border-indigo-500 bg-indigo-950/30"
+                      : k.alert && k.value > 0 ? "bg-red-950/30 border-red-700/40 hover:border-red-500" : "bg-slate-800 border-slate-700 hover:border-slate-500"
+                  }`}
+                >
                   <p className={`text-xs uppercase tracking-widest mb-2 ${k.labelColor}`}>{k.label}</p>
                   <p className={`text-4xl font-black ${k.color}`}>{k.value}</p>
                   <div className="flex items-center justify-center gap-2 mt-1 min-h-[20px]">
                     {k.sub && <p className="text-xs text-slate-500">{k.sub}</p>}
                     {k.prevVal !== undefined && <Delta prev={k.prevVal} curr={k.value} inverse={k.inverse} />}
                   </div>
-                </div>
+                </button>
               ))}
             </div>
+
+            {/* Listado filtrado por KPI clickeado */}
+            {listado && (
+              <div className="bg-slate-800 border border-indigo-700/50 rounded-2xl p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-semibold text-slate-200">
+                    {LISTADO_LABEL[listado]} <span className="text-slate-500 font-normal">({listadoRows.length})</span>
+                  </h3>
+                  <button onClick={() => setListado(null)} className="text-slate-500 hover:text-slate-300 transition-colors">
+                    <X size={16} />
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-slate-400 uppercase tracking-wider border-b border-slate-700">
+                        <th className="text-left py-2 px-3">Conexión</th>
+                        <th className="text-left py-2 px-3">NAP</th>
+                        <th className="text-left py-2 px-3">Problema</th>
+                        <th className="text-left py-2 px-3">Cuadrilla</th>
+                        <th className="text-left py-2 px-3">Estado</th>
+                        <th className="text-left py-2 px-3">Origen</th>
+                        <th className="text-left py-2 px-3">Fecha</th>
+                        <th className="text-right py-2 px-3">Días</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {listadoRows.slice(0, 200).map((r, i) => (
+                        <tr key={i} className="border-b border-slate-800 hover:bg-slate-700/30 transition-colors">
+                          <td className="py-2 px-3 font-mono text-slate-200">{r.conexion}</td>
+                          <td className="py-2 px-3 font-mono text-slate-300">{r.nap || "—"}</td>
+                          <td className="py-2 px-3 text-slate-300 max-w-[160px] truncate">{r.problema ?? "—"}</td>
+                          <td className="py-2 px-3 text-slate-400">{r.cuadrilla ?? "—"}</td>
+                          <td className="py-2 px-3">
+                            <span className={`px-2 py-0.5 rounded-full ${r.estado_incidencia === 1 ? "bg-amber-500/20 text-amber-400" : "bg-emerald-500/20 text-emerald-400"}`}>
+                              {r.estado_incidencia === 1 ? "Pendiente" : "Asignado"}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3">
+                            {esBot(r.atencion) ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400">
+                                <Bot size={11} /> Bot
+                              </span>
+                            ) : (
+                              <span className="text-slate-600">Manual</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-slate-400">{r.fecha}</td>
+                          <td className="py-2 px-3 text-right">{diasBadge(r.dias)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {listadoRows.length === 0 && <p className="text-slate-500 text-sm text-center py-6">Sin reclamos en esta categoría</p>}
+                  {listadoRows.length > 200 && (
+                    <p className="text-xs text-slate-500 mt-3 text-center">Mostrando 200 de {listadoRows.length}</p>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Mini estadísticas semanales */}
             {semanaLoading ? (

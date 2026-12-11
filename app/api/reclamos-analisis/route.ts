@@ -30,6 +30,7 @@ export async function GET() {
         ih.id_usuario                                 AS usuario_id,
         u.desc_usr                                    AS usuario_carga,
         ih.observaciones,
+        ih.atencion,
         ih.observacion_solucion                       AS obs_cierre,
         sol.solucion,
         CONVERT(VARCHAR, ih.fecha_carga, 5)           AS fecha,

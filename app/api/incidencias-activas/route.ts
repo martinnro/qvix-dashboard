@@ -49,7 +49,8 @@ export async function GET(req: NextRequest) {
         cu.descripcion                                                           AS cuadrilla,
         ih.id_usuario                                                            AS usuario_id,
         u.desc_usr                                                               AS usuario_carga,
-        ih.observaciones
+        ih.observaciones,
+        ih.atencion
       FROM incidencias_header ih WITH (NOLOCK)
       LEFT JOIN incidencias_detalle id     WITH (NOLOCK) ON id.id_incidencia  = ih.id_incidencia
       OUTER APPLY (

@@ -3,7 +3,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   X, Loader2, ChevronLeft, Radio, AlertCircle,
   Clock, UserCheck, Layers, Network, Calendar, List, History, Package, RefreshCw,
-  Briefcase, ChevronDown,
+  Briefcase, ChevronDown, Bot, Headphones,
 } from "lucide-react";
 import ReclamosHistorial from "./ReclamosHistorial";
 import MaterialesView from "./MaterialesView";
@@ -33,6 +33,11 @@ interface Row {
   usuario_id: number | null;
   usuario_carga: string | null;
   observaciones: string | null;
+  atencion: string | null;
+}
+
+function esBot(atencion: string | null) {
+  return atencion?.toUpperCase() === "WHATSAPP";
 }
 
 // id_usuario de soporte técnico VV (Ovejero Guillermo Luciano, Tapia Tiago Sebastian)
@@ -111,6 +116,7 @@ export default function ReclamosIncidenciasRed({
   const [sucursalesSel, setSucursalesSel] = useState<number[]>([]);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [sucursalView, setSucursalView] = useState<number | null>(null);
+  const [detalleFiltro, setDetalleFiltro] = useState<"pendientes" | "asignados" | "bot" | "manual" | null>(null);
   const [sucursalesAccesibles, setSucursalesAccesibles] = useState<number[]>([]);
   const restoredRef = useRef(false);
 
@@ -170,6 +176,8 @@ export default function ReclamosIncidenciasRed({
   const total      = filtered.length;
   const pendientes = filtered.filter((r) => r.estado_incidencia === 1).length;
   const asignados  = filtered.filter((r) => r.estado_incidencia === 2).length;
+  const viaBot     = filtered.filter((r) => esBot(r.atencion)).length;
+  const manual     = total - viaBot;
 
   /* ── Derivados para sub-paneles ── */
   const porProblema = useMemo(() => {
@@ -212,6 +220,26 @@ export default function ReclamosIncidenciasRed({
 
   const toggleSucursal = (cod: number) =>
     setSucursalesSel((prev) => prev.includes(cod) ? prev.filter((s) => s !== cod) : [...prev, cod]);
+
+  const abrirDetalle = (filtro: "pendientes" | "asignados" | "bot" | "manual" | null) => {
+    setDetalleFiltro(filtro);
+    setPanel("detalle");
+  };
+
+  const detalleFiltrado = useMemo(() => {
+    if (detalleFiltro === "pendientes") return filtered.filter((r) => r.estado_incidencia === 1);
+    if (detalleFiltro === "asignados") return filtered.filter((r) => r.estado_incidencia === 2);
+    if (detalleFiltro === "bot") return filtered.filter((r) => esBot(r.atencion));
+    if (detalleFiltro === "manual") return filtered.filter((r) => !esBot(r.atencion));
+    return filtered;
+  }, [filtered, detalleFiltro]);
+
+  const DETALLE_FILTRO_LABEL: Record<"pendientes" | "asignados" | "bot" | "manual", string> = {
+    pendientes: "Pendientes",
+    asignados: "Asignados",
+    bot: "Vía Bot (WhatsApp)",
+    manual: "Carga manual",
+  };
 
   /* ── Filtro de sucursal dentro de un sub-panel (no navega, filtra) ── */
   const FiltroSucursalPanel = () => {
@@ -475,8 +503,21 @@ export default function ReclamosIncidenciasRed({
     return (
       <div className="min-h-screen bg-slate-900 text-white">
         <div className="max-w-screen-xl mx-auto px-6 py-8 space-y-6">
-          <Header titulo="Detalle completo" subtitulo={`${filtered.length} reclamos activos`} />
-          <FiltroSucursalPanel />
+          <Header
+            titulo="Detalle completo"
+            subtitulo={`${detalleFiltrado.length} reclamos${detalleFiltro ? ` — ${DETALLE_FILTRO_LABEL[detalleFiltro]}` : " activos"}`}
+          />
+          <div className="flex flex-wrap items-center gap-3">
+            <FiltroSucursalPanel />
+            {detalleFiltro && (
+              <button
+                onClick={() => setDetalleFiltro(null)}
+                className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-indigo-600 border border-indigo-500 text-white hover:bg-indigo-500 transition-colors"
+              >
+                {DETALLE_FILTRO_LABEL[detalleFiltro]} <X size={12} />
+              </button>
+            )}
+          </div>
           <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5">
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
@@ -487,12 +528,13 @@ export default function ReclamosIncidenciasRed({
                     <th className="text-left py-2 px-3">Problema</th>
                     <th className="text-left py-2 px-3">Cuadrilla</th>
                     <th className="text-left py-2 px-3">Estado</th>
+                    <th className="text-left py-2 px-3">Origen</th>
                     <th className="text-left py-2 px-3">Fecha</th>
                     <th className="text-right py-2 px-3">Días</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.slice(0, 200).map((r, i) => {
+                  {detalleFiltrado.slice(0, 200).map((r, i) => {
                     const { bg, text } = diasColor(r.dias);
                     return (
                       <tr key={i} className="border-b border-slate-800 hover:bg-slate-700/30 transition-colors">
@@ -505,6 +547,15 @@ export default function ReclamosIncidenciasRed({
                             {r.estado_incidencia === 1 ? "Pendiente" : "Asignado"}
                           </span>
                         </td>
+                        <td className="py-2 px-3">
+                          {esBot(r.atencion) ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400">
+                              <Bot size={11} /> Bot
+                            </span>
+                          ) : (
+                            <span className="text-slate-600">Manual</span>
+                          )}
+                        </td>
                         <td className="py-2 px-3 text-slate-400">{r.fecha}</td>
                         <td className="py-2 px-3 text-right">
                           <span className={`px-2 py-0.5 rounded-full font-semibold ${bg} ${text}`}>{r.dias}d</span>
@@ -514,9 +565,9 @@ export default function ReclamosIncidenciasRed({
                   })}
                 </tbody>
               </table>
-              {filtered.length > 200 && (
+              {detalleFiltrado.length > 200 && (
                 <p className="text-xs text-slate-500 mt-3 text-center">
-                  Mostrando 200 de {filtered.length} — filtrá por sucursal para acotar
+                  Mostrando 200 de {detalleFiltrado.length} — filtrá por sucursal para acotar
                 </p>
               )}
             </div>
@@ -562,6 +613,7 @@ export default function ReclamosIncidenciasRed({
       pendientes: sRows.filter((r) => r.estado_incidencia === 1).length,
       asignados: sRows.filter((r) => r.estado_incidencia === 2).length,
       asignadosMas7: sRows.filter((r) => r.estado_incidencia === 2 && r.dias >= 7).length,
+      viaBot: sRows.filter((r) => esBot(r.atencion)).length,
     };
   }).sort((a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre));
 
@@ -574,24 +626,71 @@ export default function ReclamosIncidenciasRed({
         <FiltroSucursal />
 
         {/* Resumen global */}
-        <div className="grid grid-cols-3 gap-4">
-          <div className="bg-slate-800 border border-slate-700 rounded-xl p-5 text-center">
-            <div className="text-3xl font-bold text-white">{total}</div>
-            <div className="text-xs text-slate-400 mt-1 uppercase tracking-wider">Total activos</div>
-          </div>
-          <div className="bg-slate-800 border border-amber-700/50 rounded-xl p-5 text-center">
-            <div className="flex items-center justify-center gap-2">
-              <Clock size={16} className="text-amber-400" />
-              <div className="text-3xl font-bold text-amber-400">{pendientes}</div>
+        <button
+          onClick={() => abrirDetalle(null)}
+          className="w-full bg-slate-800 border border-slate-700 hover:border-slate-500 rounded-2xl px-6 py-6 text-center transition-colors"
+        >
+          <div className="text-xs text-slate-500 uppercase tracking-widest">Total de reclamos activos</div>
+          <div className="text-4xl font-bold text-white mt-1">{total}</div>
+        </button>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Por estado */}
+          <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5">
+            <h3 className="text-xs text-slate-500 uppercase tracking-widest mb-3">Por estado</h3>
+            <div className="space-y-1 mb-4">
+              <button
+                onClick={() => abrirDetalle("pendientes")}
+                className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-slate-700/40 transition-colors"
+              >
+                <span className="flex items-center gap-2 text-sm text-slate-300"><Clock size={15} className="text-amber-400" /> Pendientes</span>
+                <span className="text-lg font-bold text-amber-400">{pendientes}</span>
+              </button>
+              <button
+                onClick={() => abrirDetalle("asignados")}
+                className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-slate-700/40 transition-colors"
+              >
+                <span className="flex items-center gap-2 text-sm text-slate-300"><UserCheck size={15} className="text-emerald-400" /> Asignados</span>
+                <span className="text-lg font-bold text-emerald-400">{asignados}</span>
+              </button>
             </div>
-            <div className="text-xs text-slate-400 mt-1 uppercase tracking-wider">Pendientes</div>
-          </div>
-          <div className="bg-slate-800 border border-emerald-700/50 rounded-xl p-5 text-center">
-            <div className="flex items-center justify-center gap-2">
-              <UserCheck size={16} className="text-emerald-400" />
-              <div className="text-3xl font-bold text-emerald-400">{asignados}</div>
+            <div className="h-2 w-full rounded-full overflow-hidden flex bg-slate-700">
+              <div style={{ width: `${pct(pendientes, total)}%` }} className="bg-amber-400 h-full" />
+              <div style={{ width: `${pct(asignados, total)}%` }} className="bg-emerald-400 h-full" />
             </div>
-            <div className="text-xs text-slate-400 mt-1 uppercase tracking-wider">Asignados</div>
+            <div className="flex justify-between text-[11px] text-slate-500 mt-2">
+              <span>{pct(pendientes, total)}% pendientes</span>
+              <span>{pct(asignados, total)}% asignados</span>
+            </div>
+          </div>
+
+          {/* Por origen */}
+          <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5">
+            <h3 className="text-xs text-slate-500 uppercase tracking-widest mb-3">Por origen</h3>
+            <div className="space-y-1 mb-4">
+              <button
+                onClick={() => abrirDetalle("manual")}
+                className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-slate-700/40 transition-colors"
+              >
+                <span className="flex items-center gap-2 text-sm text-slate-300"><Headphones size={15} className="text-slate-400" /> Carga manual</span>
+                <span className="text-lg font-bold text-slate-300">{manual}</span>
+              </button>
+              <button
+                onClick={() => abrirDetalle("bot")}
+                className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-slate-700/40 transition-colors"
+              >
+                <span className="flex items-center gap-2 text-sm text-slate-300"><Bot size={15} className="text-sky-400" /> Bot WhatsApp</span>
+                <span className="text-lg font-bold text-sky-400">{viaBot}</span>
+              </button>
+            </div>
+            <div className="h-2 w-full rounded-full overflow-hidden flex bg-slate-700">
+              <div style={{ width: `${pct(manual, total)}%` }} className="bg-slate-400 h-full" />
+              <div style={{ width: `${pct(viaBot, total)}%` }} className="bg-sky-400 h-full" />
+            </div>
+            <div className="flex justify-between text-[11px] text-slate-500 mt-2">
+              <span>{pct(manual, total)}% manual</span>
+              <span>{pct(viaBot, total)}% bot</span>
+            </div>
           </div>
         </div>
 
@@ -605,6 +704,7 @@ export default function ReclamosIncidenciasRed({
                   <th className="text-right py-3 px-4">Pendientes</th>
                   <th className="text-right py-3 px-4">Asignados</th>
                   <th className="text-right py-3 px-4 text-red-400">+7 días</th>
+                  <th className="text-right py-3 px-4 text-sky-400">Bot</th>
                   <th className="text-right py-3 px-4">Total</th>
                 </tr>
               </thead>
@@ -626,6 +726,7 @@ export default function ReclamosIncidenciasRed({
                         <span className="text-slate-700">—</span>
                       )}
                     </td>
+                    <td className="py-3 px-4 text-right text-sky-400 font-semibold">{s.viaBot > 0 ? s.viaBot : <span className="text-slate-700">—</span>}</td>
                     <td className="py-3 px-4 text-right font-bold">
                       {s.total > 0 ? <span className="text-slate-100">{s.total}</span> : <span className="text-emerald-600 text-sm">✓</span>}
                     </td>
@@ -651,7 +752,7 @@ export default function ReclamosIncidenciasRed({
 
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={() => setPanel("detalle")}
+            onClick={() => abrirDetalle(null)}
             className="flex items-center gap-2 text-slate-400 hover:text-slate-200 border border-slate-700 hover:border-slate-500 px-4 py-2.5 rounded-lg text-sm transition-colors"
           >
             <List size={15} /> Ver listado completo de incidencias
@@ -690,6 +791,7 @@ interface AnalisisRow {
   usuario_id: number | null;
   usuario_carga: string | null;
   observaciones: string | null;
+  atencion: string | null;
   obs_cierre: string | null;
   solucion: string | null;
   fecha: string;
@@ -718,6 +820,7 @@ function AnalisisPanel({ onBack, onClose }: { onBack: () => void; onClose: () =>
   const [filtroSuc, setFiltroSuc] = useState<number | null>(null);
   const [filtroEst, setFiltroEst] = useState<number | null>(null);  // null = todos
   const [filtroProb, setFiltroProb] = useState<string>("");
+  const [filtroOrigen, setFiltroOrigen] = useState<"bot" | "manual" | null>(null);
 
   const SUC_LABEL: Record<number, string> = { 1: "Chumbicha", 4: "Valle Viejo", 5: "Tinogasta", 6: "Rodeo", 7: "La Puerta", 8: "Fiambalá" };
 
@@ -745,8 +848,10 @@ function AnalisisPanel({ onBack, onClose }: { onBack: () => void; onClose: () =>
     if (filtroSuc !== null && r.cod_sucursal !== filtroSuc) return false;
     if (filtroEst !== null && r.estado_incidencia !== filtroEst) return false;
     if (filtroProb && (r.problema ?? "Sin clasificar") !== filtroProb) return false;
+    if (filtroOrigen === "bot" && !esBot(r.atencion)) return false;
+    if (filtroOrigen === "manual" && esBot(r.atencion)) return false;
     return true;
-  }), [rows, filtroSuc, filtroEst, filtroProb]);
+  }), [rows, filtroSuc, filtroEst, filtroProb, filtroOrigen]);
 
   const toggleExpand = (id: number) =>
     setExpandido((prev) => { const s = new Set(prev); s.has(id) ? s.delete(id) : s.add(id); return s; });
@@ -820,6 +925,14 @@ function AnalisisPanel({ onBack, onClose }: { onBack: () => void; onClose: () =>
                 ))}
               </div>
 
+              {/* Origen */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-slate-500 uppercase tracking-wider w-20">Origen</span>
+                <FilterBtn active={filtroOrigen === null} onClick={() => setFiltroOrigen(null)}>Todos</FilterBtn>
+                <FilterBtn active={filtroOrigen === "bot"} onClick={() => setFiltroOrigen(filtroOrigen === "bot" ? null : "bot")}>Bot (WhatsApp)</FilterBtn>
+                <FilterBtn active={filtroOrigen === "manual"} onClick={() => setFiltroOrigen(filtroOrigen === "manual" ? null : "manual")}>Manual</FilterBtn>
+              </div>
+
               {/* Problema */}
               <div className="flex items-center gap-3">
                 <span className="text-xs text-slate-500 uppercase tracking-wider w-20">Problema</span>
@@ -849,6 +962,7 @@ function AnalisisPanel({ onBack, onClose }: { onBack: () => void; onClose: () =>
                       <th className="text-left py-3 px-3">Problema</th>
                       <th className="text-left py-3 px-3">Cuadrilla</th>
                       <th className="text-left py-3 px-3">Cargado por</th>
+                      <th className="text-left py-3 px-3">Origen</th>
                       <th className="text-left py-3 px-3">Fecha</th>
                       <th className="text-right py-3 px-3">Días</th>
                     </tr>
@@ -897,6 +1011,15 @@ function AnalisisPanel({ onBack, onClose }: { onBack: () => void; onClose: () =>
                             </td>
                             <td className="py-2 px-3 text-slate-400 max-w-[120px] truncate">{r.cuadrilla ?? <span className="text-slate-600">Sin asignar</span>}</td>
                             <td className="py-2 px-3 text-slate-400 max-w-[120px] truncate">{r.usuario_carga ?? "—"}</td>
+                            <td className="py-2 px-3">
+                              {esBot(r.atencion) ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400">
+                                  <Bot size={11} /> Bot
+                                </span>
+                              ) : (
+                                <span className="text-slate-600">Manual</span>
+                              )}
+                            </td>
                             <td className="py-2 px-3 text-slate-400">{r.fecha}</td>
                             <td className="py-2 px-3 text-right">
                               <div className="flex items-center justify-end gap-1.5">
@@ -909,7 +1032,7 @@ function AnalisisPanel({ onBack, onClose }: { onBack: () => void; onClose: () =>
                           </tr>
                           {abierto && tieneExtra && (
                             <tr className="border-b border-slate-800 bg-slate-900/30">
-                              <td colSpan={9} className="px-8 py-4">
+                              <td colSpan={10} className="px-8 py-4">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                   {r.problema && (
                                     <div>
